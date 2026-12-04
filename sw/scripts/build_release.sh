@@ -149,6 +149,29 @@ collect_docs() {
 # tree has them: path in the tree and the name it gets
 declare -A FEATURE_DOCS=([sw/web/README.md]=WEBSERVER.md)
 
+# Programs of other projects that go with the DOS tools unchanged, where a
+# source tree has them: a directory with the files as their project publishes
+# them, their licence and source, and sha256sum.txt, which lists the files to
+# pass on and is checked here. They keep their directory; its README.md
+# becomes <DIR>.md, like the notes of the DOS tools.
+BUNDLED_DIRS=(xtidecfg)
+
+copy_bundled() {
+    local tree="$1" out="$2" dir file
+    for dir in "${BUNDLED_DIRS[@]}"; do
+        [[ -f "${tree}/${dir}/sha256sum.txt" ]] || continue
+        echo "==== Bundled: ${dir}"
+        (cd "${tree}/${dir}" && sha256sum --check --quiet --strict sha256sum.txt) \
+            || { echo "${dir}: the files are not the ones sha256sum.txt lists" >&2; return 1; }
+        mkdir -p "${out}/${dir}"
+        while read -r _ file; do
+            cp "${tree}/${dir}/${file}" "${out}/${dir}/"
+            echo "  ${dir}/${file}"
+        done < "${tree}/${dir}/sha256sum.txt"
+        cp "${tree}/${dir}/README.md" "${out}/$(echo "${dir}" | tr '[:lower:]' '[:upper:]').md"
+    done
+}
+
 # build_set <source tree> <output dir> <build dir>
 # The firmware images are build_variants.sh's default set: all modes and
 # NE2000, plus what the tree's experimental features add
@@ -162,6 +185,7 @@ build_set() {
     if [[ ${DOS_TOOLS} -eq 1 ]]; then
         build_dos_tools "${tree}" "${out}"
         collect_docs "${tree}" "${out}"
+        copy_bundled "${tree}" "${out}"
     fi
 }
 
