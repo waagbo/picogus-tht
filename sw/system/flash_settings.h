@@ -25,7 +25,7 @@ extern "C" {
 #include <stdbool.h>
 
 #define SETTINGS_MAGIC 0x70677573  // "pgus" in ascii
-#define SETTINGS_VERSION 7
+#define SETTINGS_VERSION 8
 
 // When adding new fields to Settings struct:
 // 1. Increment SETTINGS_VERSION
@@ -111,6 +111,9 @@ typedef struct Settings {
     struct {
         uint8_t base;   // bootrom_base_t (common/picogus.h): PicoGUS v2.1 THT boot ROM base address, 0 = off
     } BootROM;
+    struct {
+        uint16_t basePort;  // PGDFS data port window (2 ports at an even base); 0 = PGDFS disabled
+    } DFS;
 } Settings;
 
 

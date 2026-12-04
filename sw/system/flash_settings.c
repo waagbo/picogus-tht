@@ -19,6 +19,7 @@
 #include <string.h>
 
 #include "flash_settings.h"
+#include "../../common/picogus.h"   // DFS_DEFAULT_DATA_PORT
 #include "../include/pg_debug.h"
 #include "hardware/flash.h"
 #include "hardware/sync.h"
@@ -107,6 +108,9 @@ static const Settings defaultSettings = {
     },
     .BootROM = {
         .base = PICOGUS_BOOTROM_DEFAULT
+    },
+    .DFS = {
+        .basePort = DFS_DEFAULT_DATA_PORT
     }
 };
 
@@ -154,12 +158,18 @@ static const VersionFields versionFieldsTable[] = {
         FIELD(SB16),
     }, 1},
 
-    // version 6 - added MPU.waitBusyStatus (no entry was made for it; left as it was)
+    // version 6 - added the MPU wait on busy status reads setting, a bit in the existing MPU field
     {NULL, 0},
 
     // version 7 - added the boot ROM base address (PicoGUS v2.1 THT)
     {(const FieldInfo[]){
         FIELD(BootROM),
+    }, 1},
+
+    // version 8 - added PGDFS settings. The sw/pgdfs branch on its own stores them as version 7, where this
+    // firmware has the boot ROM base: settings saved by that firmware are not compatible with this one.
+    {(const FieldInfo[]){
+        FIELD(DFS),
     }, 1},
 };
 
