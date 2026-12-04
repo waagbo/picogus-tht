@@ -2,7 +2,10 @@
 """Draws docs/figures/v2.1.0-flash-write-mod.png: the two cuts and two wires that make the boot ROM flash writable on
 a PicoGUS THT v2.1.0 board (see docs/v2.1.0-flash-write-mod.md).
 
-    kipython hw-tht-v2.1/tools/fig_flash_write_mod.py V210_BOARD.kicad_pcb [OUT.png]
+    kipython hw-tht-v2.1/tools/fig_flash_write_mod.py V210_BOARD.kicad_pcb [OUT.png] [--socket-soldered]
+
+With --socket-soldered it draws docs/figures/v2.1.0-flash-write-mod-socket-soldered.png instead: the same for a card
+whose flash socket is already in place, where cut 1 is made beside C48.
 
 V210_BOARD is the v2.1.0 board file: git show d2338c3:hw-tht-v2.1/PicoGUS-THT.kicad_pcb > v210.kicad_pcb
 (the copper of v2.1.0 did not change up to commit a8325fb). Needs KiCad's Python (pcbnew) and matplotlib.
@@ -16,8 +19,11 @@ from matplotlib.patches import Polygon, Circle, FancyBboxPatch
 import matplotlib.patheffects as pe
 
 T = pcbnew.ToMM
-board = pcbnew.LoadBoard(sys.argv[1])
-out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'docs', 'figures', 'v2.1.0-flash-write-mod.png')
+SOLDERED = '--socket-soldered' in sys.argv
+args = [a for a in sys.argv[1:] if not a.startswith('--')]
+board = pcbnew.LoadBoard(args[0])
+out = args[1] if len(args) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'docs', 'figures',
+                                                 'v2.1.0-flash-write-mod-socket-soldered.png' if SOLDERED else 'v2.1.0-flash-write-mod.png')
 
 fp = {f.GetReference(): f for f in board.GetFootprints()}
 def pad(ref, num):
@@ -27,16 +33,26 @@ B11 = [p for p in fp['J1'].Pads() if p.GetNumber() == '11'][0]
 assert all(fp[r].FindPadByNumber('1').GetNetname() == '+5V' for r in ('C48', 'C49')) and fp['U15'].FindPadByNumber('31').GetNetname() == '+5V' and 'unconnected' in B11.GetNetname(), 'this is not a v2.1.0 board'
 bb = B11.GetBoundingBox(); B11TOP = (T(B11.GetPosition().x), T(bb.GetTop()) + 0.5)
 CUT_F = (122.25, 119.82)            # on the front track into pad 31
+CUT_S = (118.96, 105.00)            # socket soldered: on the same track where it leaves C48, before it goes under the socket
+EDGE_X0 = T(board.GetBoardEdgesBoundingBox().GetLeft())
+def body(ref):
+    """the part's outline on F.Fab as x0, y0, x1, y1"""
+    xs, ys = [], []
+    for g in fp[ref].GraphicalItems():
+        if g.GetLayer() == pcbnew.F_Fab and g.GetClass() == 'PCB_SHAPE':
+            bb = g.GetBoundingBox(); xs += [T(bb.GetLeft()), T(bb.GetRight())]; ys += [T(bb.GetTop()), T(bb.GetBottom())]
+    return min(xs), min(ys), max(xs), max(ys)
 CUT_B = (124.63, 122.20)            # on the back track between pads 31 and 32
 
 COPPER, COPPER5, PADC, FINGER, MASK = '#b9c6d8', '#e6c98a', '#c9a227', '#d4af37', '#f4f1ea'
 WIRE1, WIRE2, CUT = '#d9480f', '#1c5fd4', '#c00000'
 HALO = [pe.withStroke(linewidth=3, foreground='white')]
 
-def draw(ax, layer, x0, y0, x1, y1, mirror, hl=('+5V',)):
+def draw(ax, layer, x0, y0, x1, y1, mirror, hl=('+5V',), mask_x0=None):
     sx = -1 if mirror else 1
     ax.set_xlim(*(sorted((sx * x0, sx * x1)))); ax.set_ylim(y1, y0); ax.set_aspect('equal'); ax.axis('off')
-    ax.add_patch(Polygon([(sx * x0, y0), (sx * x1, y0), (sx * x1, y1), (sx * x0, y1)], closed=True, fc=MASK, ec='none', zorder=0))
+    mx0 = x0 if mask_x0 is None else mask_x0          # the board starts here: left of it the picture stays white
+    ax.add_patch(Polygon([(sx * mx0, y0), (sx * x1, y0), (sx * x1, y1), (sx * mx0, y1)], closed=True, fc=MASK, ec='none', zorder=0))
     fig = ax.figure; fig.canvas.draw()
     ppm = ax.get_window_extent().width / abs(x1 - x0) * 72 / fig.dpi          # points per mm
     for t in board.GetTracks():
@@ -74,18 +90,43 @@ def note(ax, sx, pt, text, to, color='#111', ha='center', size=10.5, weight='bol
 
 fig = plt.figure(figsize=(15, 12.6), dpi=130)
 fig.patch.set_facecolor('white')
-fig.text(0.03, 0.978, 'PicoGUS THT v2.1.0: making the boot ROM flash writable', fontsize=18, weight='bold', va='top')
-fig.text(0.03, 0.951, 'Two cuts and two wires, for cards made from the v2.1.0 files. From v2.1.1 on this is in the copper. Not tested on a card yet.', fontsize=11, va='top', color='#444', style='italic')
-# ---------------- panel A: front, the cut at pad 31
-fig.text(0.03, 0.925, 'A   FRONT: cut the track into pad 31', fontsize=12.5, weight='bold', va='top')
-fig.text(0.03, 0.903, 'Do this before the PLCC socket is soldered: it covers this spot.', fontsize=10.5, va='top', color='#333')
-axA = fig.add_axes([0.03, 0.555, 0.34, 0.33])
-sx, _ = draw(axA, pcbnew.F_Cu, 116.6, 114.9, 130.6, 126.4, False)
-cut(axA, sx, CUT_F, 0.42)
-note(axA, sx, P31, 'pad 31\n(write enable)', (127.6, 117.4))
-note(axA, sx, P32, 'pad 32 (+5 V)', (127.9, 125.6))
-note(axA, sx, CUT_F, 'CUT 1', (119.6, 123.2), CUT, size=14)
-fig.text(0.03, 0.548, 'Tan: +5 V copper. Grey: other tracks and vias. Gold: pads.', fontsize=9.5, va='top', color='#555')
+if not SOLDERED:
+    fig.text(0.03, 0.978, 'PicoGUS THT v2.1.0: making the boot ROM flash writable', fontsize=18, weight='bold', va='top')
+    fig.text(0.03, 0.951, 'Two cuts and two wires, for cards made from the v2.1.0 files. From v2.1.1 on this is in the copper. Not tested on a card yet.', fontsize=11, va='top', color='#444', style='italic')
+    # ---------------- panel A: front, the cut at pad 31
+    fig.text(0.03, 0.925, 'A   FRONT: cut the track into pad 31', fontsize=12.5, weight='bold', va='top')
+    fig.text(0.03, 0.903, 'Do this before the PLCC socket is soldered: it covers this spot.', fontsize=10.5, va='top', color='#333')
+    axA = fig.add_axes([0.03, 0.555, 0.34, 0.33])
+    sx, _ = draw(axA, pcbnew.F_Cu, 116.6, 114.9, 130.6, 126.4, False)
+    cut(axA, sx, CUT_F, 0.42)
+    note(axA, sx, P31, 'pad 31\n(write enable)', (127.6, 117.4))
+    note(axA, sx, P32, 'pad 32 (+5 V)', (127.9, 125.6))
+    note(axA, sx, CUT_F, 'CUT 1', (119.6, 123.2), CUT, size=14)
+    fig.text(0.03, 0.548, 'Tan: +5 V copper. Grey: other tracks and vias. Gold: pads.', fontsize=9.5, va='top', color='#555')
+else:
+    fig.text(0.03, 0.978, 'PicoGUS THT v2.1.0: making the boot ROM flash writable, socket already soldered', fontsize=18, weight='bold', va='top')
+    fig.text(0.03, 0.951, 'The same two cuts and two wires; only cut 1 moves, because the socket covers the track at pad 31. Not tested on a card yet.', fontsize=11, va='top', color='#444', style='italic')
+    # ---------------- panel A: front, the cut beside C48
+    fig.text(0.03, 0.925, 'A   FRONT: cut the track between C48 and the socket', fontsize=12.5, weight='bold', va='top')
+    fig.text(0.03, 0.903, 'About 1.5 mm of it is free there. Bend C48 aside if it is in the way.', fontsize=10.5, va='top', color='#333')
+    axA = fig.add_axes([0.03, 0.555, 0.34, 0.33])
+    AX0, AY0, AX1, AY1 = 111.4, 98.9, 125.6, 110.5
+    sx, _ = draw(axA, pcbnew.F_Cu, AX0, AY0, AX1, AY1, False, mask_x0=EDGE_X0)
+    axA.plot([EDGE_X0, EDGE_X0], [AY0, AY1], color='#555', lw=1.2, zorder=6)
+    for ref, fc, alpha, text, at in (('U15', '#2b2b2b', 0.30, 'flash socket U15\n(soldered)', (122.6, 108.4)), ('C48', '#c2691c', 0.50, 'C48', None), ('U7', '#2b2b2b', 0.30, 'U7', (122.0, 99.55))):
+        bx0, by0, bx1, by1 = body(ref)
+        axA.add_patch(Polygon([(bx0, by0), (bx1, by0), (bx1, by1), (bx0, by1)], closed=True, fc=fc, ec='#222', lw=1.3, alpha=alpha, zorder=8))
+        tx, ty = at or ((bx0 + bx1) / 2 + 0.5, (by0 + by1) / 2)
+        axA.text(tx, ty, text, fontsize=11, weight='bold', ha='center', va='center', color='#111', zorder=30, path_effects=HALO, linespacing=1.15)
+    cut(axA, sx, CUT_S, 0.36)
+    note(axA, sx, CUT_S, 'CUT 1', (113.7, 105.0), CUT, size=14)
+    note(axA, sx, (118.82, 101.25), 'to U6 and U17:\ndo not cut', (113.75, 100.6), size=10)
+    note(axA, sx, (C48P[0] - 0.35, C48P[1]), "C48's\n+5 V pin", (113.75, 103.0), size=10)
+    note(axA, sx, (118.96, 107.7), 'goes on under the\nsocket to pad 31', (113.85, 108.3), size=10, weight='normal')
+    axA.text(EDGE_X0 - 0.25, 110.1, 'left edge of the card', fontsize=9.5, ha='right', va='center', color='#555', zorder=30)
+    axA.plot([112.0, 114.0], [99.5, 99.5], color='#555', lw=1.6, solid_capstyle='butt', zorder=30)
+    axA.text(114.3, 99.5, '2 mm', fontsize=9.5, ha='left', va='center', color='#555', zorder=30)
+    fig.text(0.03, 0.548, 'Tan: +5 V copper. Grey: other tracks and vias. Gold: pads.\nShaded: the parts standing on the board.', fontsize=9.5, va='top', color='#555', linespacing=1.3)
 # ---------------- text
 axT = fig.add_axes([0.40, 0.535, 0.58, 0.39]); axT.axis('off'); axT.set_xlim(0, 1); axT.set_ylim(0, 1)
 steps = [
@@ -96,6 +137,9 @@ steps = [
     ('WIRE 2', WIRE2, 'Back. Write enable: U15 pad 31 to the top end of ISA finger B11 (SMEMW),\nthe 11th finger from the bracket end. Thin insulated wire; solder only on\nthe top millimetre of the finger, flat, so the card still goes fully into\nthe slot. Fix the wire with a drop of glue or tape.'),
     ('CHECK', '#111', 'Pad 31 connects to finger B11 and not to +5 V or GND.\nU6 pin 14 connects to +5 V (finger B29 or B3).'),
 ]
+if SOLDERED:
+    steps[0] = ('CUT 1', CUT, "Front. Beside C48, at the top left corner of the socket: cut the track\nthat runs from C48's +5 V pin down under the socket (panel A).")
+    steps[2] = ('CHECK', '#111', "With a meter: pad 31 connects neither to pad 32 nor to C48's +5 V pin.\nMeasure on the solder joints on the back.")
 y = 1.0
 for tag, col, txt in steps:
     axT.text(0.0, y, tag, fontsize=12.5, weight='bold', color=col, va='top')
