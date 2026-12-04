@@ -1,0 +1,2 @@
+# The source archive that goes with xtidecfg.com (the top-level .gitignore ignores *.zip)
+!xtcfgsrc.zip
