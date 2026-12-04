@@ -61,7 +61,7 @@ Files:
 | `tools/gen_rm2.py` | Generates the Radio Module 2 footprint and 3D model in `hw-common` and its symbol (dimensions from the RM2 datasheet) |
 | `tools/gen_plcc32_socket.py` | Generates a simple 3D model of the PLCC-32 socket with its chip (`hw-common/parts/PLCC-32_THT-Socket.wrl`), for the renders: KiCad's library has none for that footprint |
 | `docs/renders/` | 3D renders of the routed card: red from the front and the back, green, purple, white and black from the front (ENIG; white silkscreen, black on white). Made with `hw-common/tools/render.sh` |
-| `docs/v1.3.2-to-v2.1-parts.md` | For parts already sorted by the v1.3.2 references: which v2.1 reference each bag goes to, what is short and what is left over |
+| `docs/v1.3.2-to-v2.1-parts.md`, `.pdf` | For parts already sorted by the v1.3.2 references: which v2.1 reference each bag goes to, what is short and what is left over. The PDF is the same list for printing (A4, three pages); `tools/v132_parts_map.py` writes both from the two BOMs |
 | `docs/v2.1.0-flash-write-mod.md`, `docs/figures/v2.1.0-flash-write-mod.png`, `…-socket-soldered.png` | For cards made from the v2.1.0 files: the two cuts and two wires that make the boot ROM flash writable, and where the first cut goes when the socket is already soldered. `tools/fig_flash_write_mod.py` draws both pictures from the v2.1.0 board file |
 | `docs/figures/routing.png` | The routed board: tracks per layer (In2.Cu carries part of the boot ROM's buses), vias and the AGND/AVDD islands |
 
