@@ -3182,7 +3182,7 @@
 				)
 			)
 		)
-		(property "Description" "Boot ROM: 128 KB 5 V flash in a through-hole PLCC-32 socket; the first 32 KB appear at the base address (A15/A16 low); CE from the decoder, OE = ~SMEMR; read only in the card (WE high)"
+		(property "Description" "Boot ROM: 128 KB 5 V flash in a through-hole PLCC-32 socket; the first 32 KB appear at the base address (A15/A16 low); CE from the decoder, OE = ~SMEMR; WE = ~SMEMW: writable in the card from DOS (from v2.1.1)"
 			(at 0 0 180)
 			(unlocked yes)
 			(layer "F.Fab")
