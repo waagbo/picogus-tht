@@ -613,7 +613,10 @@ int main(void) {
     test_connection_limit();
     test_long_run();
 
-    printf("XIP SRAM used by web buffers: %u of %u bytes\n", xip_used, (unsigned)WEB_XIP_WEB_SIZE);
+    // what the RP2040's XIP cache SRAM leaves after lwIP's heap
+    const unsigned rp2040_web_size = WEB_XIP_SRAM_SIZE - WEB_XIP_LWIP_SIZE;
+    CHECK(xip_used <= rp2040_web_size, "web buffers fit the RP2040's XIP SRAM: %u", xip_used);
+    printf("XIP SRAM used by web buffers: %u of %u bytes (RP2040)\n", xip_used, rp2040_web_size);
     printf("%s: %d failure(s)\n", failures ? "FAILED" : "OK", failures);
     return failures ? 1 : 0;
 }

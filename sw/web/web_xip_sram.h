@@ -20,14 +20,19 @@
 
 #define WEB_XIP_SRAM_SIZE   0x4000u
 
-// First part: buffers of the web server itself (web_xip_alloc())
-#define WEB_XIP_WEB_SIZE    0x1400u
-// Rest: lwIP's heap, from which all of lwIP's memory is allocated
-#define WEB_XIP_LWIP_SIZE   (WEB_XIP_SRAM_SIZE - WEB_XIP_WEB_SIZE)
+// lwIP's heap, from which all of lwIP's memory is allocated
+#define WEB_XIP_LWIP_SIZE   0x2c00u
 
 #if PICO_RP2040
+// The rest of the cache's 16KB: buffers of the web server itself
+// (web_xip_alloc())
+#define WEB_XIP_WEB_SIZE    (WEB_XIP_SRAM_SIZE - WEB_XIP_LWIP_SIZE)
 #define WEB_XIP_SRAM_BASE   0x15000000u
 #define WEB_XIP_LWIP_BASE   (WEB_XIP_SRAM_BASE + WEB_XIP_WEB_SIZE)
+#else
+// Buffers of the web server itself: 1KB more, for the firmware upload's map
+// of erased sectors on boards with 16MB of flash (PicoGUS v2.1)
+#define WEB_XIP_WEB_SIZE    0x1800u
 #endif
 
 #endif
