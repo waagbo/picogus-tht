@@ -8,11 +8,12 @@ packed again on every request, so edit and reload), and answers the web
 server's HTTP API with made-up values. GET /log returns the requests made.
 
     python3 sw/web/test/mock_card.py 8080
-    python3 sw/web/test/mock_card.py 8080 gus,mpu,joy,multifw     (GUS mode)
+    python3 sw/web/test/mock_card.py 8080 gus,mpu,joy,multifw,tone     (GUS mode)
 """
 import json
 import os
 import sys
+import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -21,7 +22,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "..", "scripts"))
 import web_pack  # noqa: E402
 
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8080
-FEATURES = sys.argv[2].split(",") if len(sys.argv) > 2 else ["sb", "opl", "mpu", "joy", "cd", "multifw"]
+FEATURES = sys.argv[2].split(",") if len(sys.argv) > 2 else ["sb", "opl", "mpu", "joy", "cd", "multifw", "tone"]
 MODE = 1 if "gus" in FEATURES else 4 if "tandy" in FEATURES else 5 if "sb" in FEATURES else 2 if "opl" in FEATURES else 3
 
 state = {
@@ -45,6 +46,20 @@ if "cd" in FEATURES:
 IMAGES = ["DOOM2.ISO", "TOMBRAID.CUE", "<b>WC3 & co</b>.CUE"] + [f"GAME{i:02}.ISO" for i in range(1, 22)]
 log = []
 cd_polls = [0]
+# self test: what plays and until when
+test = {"tone": 0, "tone_end": 0.0, "tone_sent": 0, "midi_ch": 1, "midi_end": 0.0, "midi_sent": 0}
+
+
+def test_state():
+    now = time.monotonic()
+    tone_ms = max(0, int((test["tone_end"] - now) * 1000))
+    out = {"audio": {"rate": 44100, "data": 16, "clock": 17, "pins": 1, "on": 1} if "tone" in FEATURES
+           else {"rate": 0, "data": -1, "clock": -1, "pins": 0, "on": 0},
+           "tone": {"ch": test["tone"] if tone_ms else 0, "ms": tone_ms, "sent": test["tone_sent"]}}
+    if "mpu" in FEATURES:
+        out["midi"] = {"busy": int(now < test["midi_end"]), "held": state["midiHeld"], "ch": test["midi_ch"],
+                       "sent": test["midi_sent"]}
+    return out
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -74,6 +89,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send(200, {"busy": True})
             else:
                 self.send(200, {"current": state["cd"]["index"], "images": IMAGES, "truncated": False, "error": ""})
+        elif path == "/api/test":
+            self.send(200, test_state())
         elif path == "/log":
             self.send(200, log)
         else:
@@ -115,6 +132,24 @@ class Handler(BaseHTTPRequestHandler):
             if not hexstr or len(hexstr) % 2:
                 return self.send(400, {"error": "invalid hex"})
             return self.send(200, {"ok": True})
+        if path == "/api/test/tone":
+            ch, ms = int(form.get("ch", -1)), int(form.get("ms", 2000))
+            if not 0 <= ch <= 3 or not 0 <= ms <= 10000:
+                return self.send(400, {"error": "invalid value"})
+            if "tone" not in FEATURES:
+                return self.send(409, {"error": "This mode has no audio output."})
+            test.update(tone=ch, tone_end=time.monotonic() + (ms / 1000 if ch else 0))
+            test["tone_sent"] += 44100 * ms // 1000 if ch else 0
+            return self.send(200, test_state())
+        if path == "/api/test/midi":
+            ch = int(form.get("ch", 1))
+            if not 1 <= ch <= 16:
+                return self.send(400, {"error": "invalid value"})
+            if time.monotonic() < test["midi_end"]:
+                return self.send(409, {"error": "The test notes are still playing."})
+            test.update(midi_ch=ch, midi_end=time.monotonic() + 1.0)
+            test["midi_sent"] += 77
+            return self.send(200, test_state())
         if path in ("/api/save", "/api/reboot"):
             return self.send(200, {"ok": True})
         self.send(404, {"error": "not found"})

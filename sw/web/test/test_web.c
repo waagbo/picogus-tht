@@ -221,6 +221,7 @@ static void run_ms(uint32_t ms) {
         netif_poll_all();
         sys_check_timeouts();
         web_http_poll();
+        web_selftest_task((uint32_t)test_now_us);
         midi_drain(midi_rate);
     }
 }
@@ -471,6 +472,118 @@ static void test_midi(void) {
     CHECK(form("/api/midi", "hex=F07", out, sizeof(out)) == 400, "odd digits");
 }
 
+// Play the test tone as a mode's audio interrupt would, until it ends or for
+// max samples. Counts the samples and, per channel, the upward zero crossings
+// and the peak; a channel that should be silent must stay at 0.
+typedef struct { uint32_t samples; int cross[2]; int peak[2]; } tone_run_t;
+static tone_run_t tone_run(uint32_t max) {
+    tone_run_t r = {0};
+    int16_t prev[2] = {0, 0};
+    const uint32_t idle = 0x12345678;   // what the mode itself plays
+    while (r.samples < max) {
+        uint32_t w = web_tone_apply(idle);
+        if (w == idle && !web_tone_left) break;
+        ++r.samples;
+        int16_t s[2] = {(int16_t)(w & 0xffff), (int16_t)(w >> 16)};
+        for (int ch = 0; ch < 2; ++ch) {
+            if (prev[ch] < 0 && s[ch] >= 0) ++r.cross[ch];
+            if (abs(s[ch]) > r.peak[ch]) r.peak[ch] = abs(s[ch]);
+            prev[ch] = s[ch];
+        }
+    }
+    return r;
+}
+
+static void test_selftest(void) {
+    // a mode without an audio output: no test tone
+    int st = request("GET", "/api/test", NULL, NULL, 0, 1460, out, sizeof(out));
+    CHECK(st == 200 && strstr(out, "\"audio\":{\"rate\":0,"), "self test state without audio -> %d %s", st, out);
+    request("GET", "/api/status", NULL, NULL, 0, 1460, out, sizeof(out));
+    CHECK(!strstr(out, "\"tone\""), "no tone feature without an audio output");
+    st = form("/api/test/tone", "ch=1", out, sizeof(out));
+    CHECK(st == 409 && strstr(out, "no audio output"), "tone without audio -> %d %s", st, out);
+    CHECK(web_tone_apply(0xcafe0001) == 0xcafe0001, "no tone: the mode's samples pass");
+
+    web_tone_set_rate(44100);
+    request("GET", "/api/status", NULL, NULL, 0, 1460, out, sizeof(out));
+    CHECK(strstr(out, "\"tone\"") != NULL, "tone feature with an audio output");
+    CHECK(form("/api/test/tone", "ch=4", out, sizeof(out)) == 400, "no such channel");
+    CHECK(form("/api/test/tone", "ch=1&ms=20000", out, sizeof(out)) == 400, "tone too long");
+    CHECK(form("/api/test/tone", "", out, sizeof(out)) == 400, "tone without channel");
+
+    // left: 440 Hz for 2 seconds on the left only, ending at a zero crossing
+    st = form("/api/test/tone", "ch=1", out, sizeof(out));
+    CHECK(st == 200 && strstr(out, "\"tone\":{\"ch\":1,\"ms\":2000,"), "left tone -> %d %s", st, out);
+    tone_run_t r = tone_run(200000);
+    CHECK(r.samples >= 88200 && r.samples <= 88200 + 102, "2 s of tone, to the end of its period: %u samples", r.samples);
+    CHECK(r.cross[0] >= 879 && r.cross[0] <= 881 && r.peak[0] > 8100 && r.peak[0] <= 8192, "left is 440 Hz at -12 dB: %d periods, peak %d", r.cross[0], r.peak[0]);
+    CHECK(r.cross[1] == 0 && r.peak[1] == 0, "right is silent: peak %d", r.peak[1]);
+    CHECK(web_tone_apply(0xcafe0002) == 0xcafe0002, "after the tone the mode's samples pass again");
+    st = request("GET", "/api/test", NULL, NULL, 0, 1460, out, sizeof(out));
+    char want[64];
+    snprintf(want, sizeof(want), "\"tone\":{\"ch\":0,\"ms\":0,\"sent\":%u}", r.samples);
+    CHECK(st == 200 && strstr(out, want), "state after the tone: %s", out);
+
+    // right: 880 Hz for half a second, on the right only
+    st = form("/api/test/tone", "ch=2&ms=500", out, sizeof(out));
+    CHECK(st == 200 && strstr(out, "\"ch\":2,\"ms\":500,"), "right tone -> %d %s", st, out);
+    r = tone_run(200000);
+    CHECK(r.cross[1] >= 439 && r.cross[1] <= 441 && r.peak[1] > 8100, "right is 880 Hz: %d periods, peak %d", r.cross[1], r.peak[1]);
+    CHECK(r.peak[0] == 0, "left is silent: peak %d", r.peak[0]);
+
+    // both, at another sample rate (GUS with 28 voices), stopped half way
+    web_tone_set_rate(22050);
+    st = form("/api/test/tone", "ch=3&ms=1000", out, sizeof(out));
+    CHECK(st == 200, "both tones -> %d %s", st, out);
+    r = tone_run(11025);
+    CHECK(r.cross[0] >= 219 && r.cross[0] <= 221 && r.cross[1] >= 439 && r.cross[1] <= 441, "both at 22050 Hz: %d and %d periods", r.cross[0], r.cross[1]);
+    st = form("/api/test/tone", "ch=0", out, sizeof(out));
+    CHECK(st == 200, "stop -> %d %s", st, out);
+    r = tone_run(200000);
+    CHECK(r.samples <= 52, "a stopped tone ends within one period: %u samples", r.samples);
+    CHECK(form("/api/test/tone", "ch=0", out, sizeof(out)) == 200 && !web_tone_left, "stopping without a tone does nothing");
+    web_tone_set_rate(44100);
+
+    // MIDI test notes: timed by the card, on the channel asked for, drums on channel 10
+    CHECK(form("/api/test/midi", "ch=17", out, sizeof(out)) == 400, "no such MIDI channel");
+    midi_out_len = 0;
+    st = form("/api/test/midi", "ch=2", out, sizeof(out));
+    CHECK(st == 200 && strstr(out, "\"midi\":{\"busy\":1,\"held\":0,\"ch\":2,"), "test notes -> %d %s", st, out);
+    st = form("/api/test/midi", "", out, sizeof(out));
+    CHECK(st == 409 && strstr(out, "still playing"), "test notes while they play -> %d %s", st, out);
+    run_ms(4000);
+    static const uint8_t first[] = {0xc1, 0, 0xb1, 7, 100, 0x91, 60, 100};
+    CHECK(midi_out_len == 77 && !memcmp(midi_out, first, sizeof(first)), "77 bytes, on channel 2: %u", midi_out_len);
+    CHECK(midi_out[71] == 0x99 && midi_out[72] == 49 && midi_out[74] == 0x89 && midi_out[75] == 49, "the drums end it, on channel 10");
+    // every note that was switched on is switched off again
+    int held = 0;
+    for (uint32_t i = 5; i + 2 < midi_out_len; i += 3) held += (midi_out[i] & 0xf0) == 0x90 ? 1 : -1;
+    CHECK(held == 0, "no note left on: %d", held);
+    st = request("GET", "/api/test", NULL, NULL, 0, 1460, out, sizeof(out));
+    CHECK(st == 200 && strstr(out, "\"midi\":{\"busy\":0,\"held\":0,\"ch\":2,\"sent\":77}"), "state after the notes: %s", out);
+    // the card keeps the time (a request takes over a second of this test's clock)
+    midi_out_len = 0;
+    CHECK(web_selftest_midi(1) == NULL, "test notes started");
+    run_ms(200);
+    CHECK(midi_out_len == 8 && midi_out[5] == 0x90 && midi_out[6] == 60, "the first note is on: %u bytes", midi_out_len);
+    run_ms(200);
+    CHECK(midi_out_len == 14 && midi_out[8] == 0x80 && midi_out[11] == 0x90 && midi_out[12] == 64,
+          "after 300 ms the note is off and the next is on: %u bytes", midi_out_len);
+    run_ms(3100);
+    CHECK(midi_out_len == 74, "at 3.5 s the cymbal still sounds: %u bytes", midi_out_len);
+    run_ms(100);
+    CHECK(midi_out_len == 77, "at 3.6 s all is sent: %u bytes", midi_out_len);
+    // on the drum channel itself the notes are drums too
+    midi_out_len = 0;
+    CHECK(form("/api/test/midi", "ch=10", out, sizeof(out)) == 200, "test notes on channel 10");
+    run_ms(4000);
+    CHECK(midi_out_len == 77 && midi_out[0] == 0xc9 && midi_out[5] == 0x99, "channel 10: %u bytes, %02x", midi_out_len, midi_out[5]);
+    midi_out_len = 0;
+    CHECK(form("/api/test/midi", "", out, sizeof(out)) == 200, "the channel defaults to 1");
+    run_ms(4000);
+    CHECK(midi_out_len == 77 && midi_out[0] == 0xc0 && midi_out[5] == 0x90, "channel 1: %u bytes, %02x", midi_out_len, midi_out[5]);
+}
+
 static void test_syx_upload(void) {
     // 40 sysex messages of 300 bytes with junk in between; MIDI drains slowly so
     // the upload has to be throttled through TCP backpressure
@@ -608,6 +721,7 @@ int main(void) {
     test_settings();
     test_mode();
     test_midi();
+    test_selftest();
     test_syx_upload();
     test_fw_upload();
     test_connection_limit();

@@ -183,6 +183,35 @@ async function run(browser) {
   check(await title(page) === 'MIDI and mt32-pi', 'left arrow leaves a submenu');
   await keys(page, 'Escape');
 
+  // self test: T, then the hotkeys play; what the card answers is shown
+  await keys(page, 't');
+  check(await title(page) === 'Self Test', 'hotkey T opens Self Test: ' + await title(page));
+  await grid(page, 'self test');
+  const testBox = () => page.textContent('.win:not([hidden]).dos-window--single');
+  await keys(page, 'l');
+  await settle(page);
+  let rq = await last(page);
+  check(rq.path === '/api/test/tone' && JSON.stringify(rq.form) === JSON.stringify({ ch: '1' }), 'left tone request: ' + JSON.stringify(rq));
+  check((await testBox()).includes('Tone   Left, ') && (await testBox()).includes('I2S running, 44100 Hz, GPIO 16 data, 17-18 clocks'),
+        'the tone and the audio output are shown: ' + await testBox());
+  await keys(page, 'm');
+  await settle(page);
+  rq = await last(page);
+  check(rq.path === '/api/test/midi' && rq.form.ch === '1' && (await testBox()).includes('Playing on channel 1'), 'MIDI notes: ' + JSON.stringify(rq) + ' ' + await testBox());
+  await shot(page, 'selftest');
+  await keys(page, 't');      // MIDI Notes for MT-32, while the first notes play
+  await settle(page);
+  check(await title(page) === 'Error' && (await page.textContent('.dos-window--error')).includes('still playing'),
+        'a second run while the notes play is refused: ' + await title(page));
+  page.errors = page.errors.filter(e => !e.includes('409'));     // the browser logs the refusal
+  await keys(page, 'Enter', 's');
+  await settle(page);
+  check((await last(page)).form.ch === '0' && (await testBox()).includes('Tone   Off, 88200 samples'), 'stop: ' + await testBox());
+  await page.waitForTimeout(1200);
+  check((await testBox()).includes('MIDI   Idle, 77 bytes'), 'the box follows the card: ' + await testBox());
+  await keys(page, 'Escape');
+  check(await title(page) === 'Main Menu', 'Esc leaves Self Test');
+
   // CD image: C, list scrolls with the bar, Enter loads
   await keys(page, 'c');
   await page.waitForSelector('.dos-listbox__item input:not(:disabled)');

@@ -74,6 +74,22 @@ void web_task(void);
 // itself, and must return quickly once the buffer is full.
 void web_set_wait_hook(void (*hook)(void));
 
+// ---- self test: the test tone (web_selftest.c) -----------------------------
+
+// A mode with an audio output tells the web server its sample rate, once the
+// output runs and again whenever the rate changes (GUS). Without this call
+// the Self Test screen has no test tone.
+void web_tone_set_rate(uint32_t hz);
+// Samples left of the test tone, 0 while there is none
+extern volatile uint32_t web_tone_left;
+uint32_t web_tone_sample(void);
+// In the mode's audio interrupt, on the word it gives to the I2S state machine
+// (left in bits 0-15, right in bits 16-31): the test tone takes its place
+// while one plays.
+static inline uint32_t web_tone_apply(uint32_t word) {
+    return __builtin_expect(web_tone_left != 0, 0) ? web_tone_sample() : word;
+}
+
 // ---- provided by the mode, for the Information screen (optional) ----------
 
 typedef struct {

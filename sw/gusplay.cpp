@@ -63,6 +63,10 @@ extern dma_inst_t dma_config;
 
 #ifdef WEBSERVER
 #include "web/web.h"
+#else
+// the web server's test tone (Self Test screen)
+#define web_tone_set_rate(hz) ((void)0)
+#define web_tone_apply(word) (word)
 #endif
 
 #define DMA_PIO_SM 2
@@ -89,7 +93,7 @@ void audio_sample_handler(void) {
     pwm_clear_irq(pwm_slice_num);
 
     uint32_t sample = GUS_sample_stereo();
-    audio_pio->txf[PICO_AUDIO_I2S_SM] = sample;
+    audio_pio->txf[PICO_AUDIO_I2S_SM] = web_tone_apply(sample);
 }
 
 // Clocks per GUS sample = round(SYS_CLK * 32 * channels / GUS_CLOCK)
@@ -109,6 +113,7 @@ static void update_gus_timing(uint8_t channels) {
     // I2S PIO divider (16.8 fixed point) = 4x clocks per sample
     uint32_t divider = cps * 4;
     pio_sm_set_clkdiv_int_frac(audio_pio, PICO_AUDIO_I2S_SM, divider >> 8u, divider & 0xffu);
+    web_tone_set_rate(RP2_CLOCK_SPEED * 1000u / cps);
 
     DBG_PRINTF("GUS channels: %u\n", channels);
 }
@@ -168,6 +173,7 @@ void play_gus() {
 #endif
 
     init_audio();
+    web_tone_set_rate(RP2_CLOCK_SPEED * 1000u / gus_clocks_per_sample(current_gus_channels));
 
     DBG_PRINTF("GUS IRQ-driven audio started\n");
 

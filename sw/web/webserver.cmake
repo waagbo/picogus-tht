@@ -113,6 +113,7 @@ function(picogus_add_webserver TARGET_NAME MULTIFW)
         ${PICOGUS_WEB_DIR}/web_http.c
         ${PICOGUS_WEB_DIR}/web_api.cpp
         ${PICOGUS_WEB_DIR}/web_upload.c
+        ${PICOGUS_WEB_DIR}/web_selftest.c
         ${PICOGUS_WEB_DIR}/web_assets.c
     )
     target_include_directories(${TARGET_NAME} PRIVATE ${PICOGUS_WEB_DIR} ${WEB_ASSETS_DIR})

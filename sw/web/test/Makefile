@@ -15,7 +15,7 @@ LWIP_SRC := $(addprefix $(LWIP)/src/core/, init.c def.c dns.c inet_chksum.c ip.c
 	pbuf.c raw.c stats.c sys.c tcp.c tcp_in.c tcp_out.c timeouts.c udp.c) \
 	$(addprefix $(LWIP)/src/core/ipv4/, acd.c dhcp.c etharp.c icmp.c igmp.c ip4.c ip4_addr.c ip4_frag.c) \
 	$(LWIP)/src/netif/ethernet.c
-WEB_SRC := ../web_http.c ../web_upload.c ../web_assets.c
+WEB_SRC := ../web_http.c ../web_upload.c ../web_assets.c ../web_selftest.c
 WWW := $(shell find ../www -type f)
 
 DEFS := -DPICOGUS_WEB_MDNS=0 -DWEBSERVER=1 -DSOUND_MPU=1 -DSOUND_SB=1 -DSOUND_OPL=1 -DPICOGUS_MULTIFW=1 -DPICO_CORE1_STACK_SIZE=0x1000
@@ -29,6 +29,7 @@ $(OUT)/test_web: test_web.c defaults.c $(WEB_SRC) ../web_api.cpp $(OUT)/web_asse
 	gcc $(CFLAGS) -std=gnu11 -c ../web_http.c -o $(OUT)/web_http.o
 	gcc $(CFLAGS) -std=gnu11 -c ../web_upload.c -o $(OUT)/web_upload.o
 	gcc $(CFLAGS) -std=gnu11 -c ../web_assets.c -o $(OUT)/web_assets.o
+	gcc $(CFLAGS) -std=gnu11 -c ../web_selftest.c -o $(OUT)/web_selftest.o
 	g++ $(CFLAGS) -std=gnu++17 -c ../web_api.cpp -o $(OUT)/web_api.o
 	gcc $(CFLAGS) -std=gnu11 -w $(LWIP_SRC) $(OUT)/*.o -lstdc++ -o $@
 
