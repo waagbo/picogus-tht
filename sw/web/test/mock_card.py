@@ -44,9 +44,25 @@ state = {
 if "cd" in FEATURES:
     state["cd"] = {"index": 2, "image": "TOMBRAID.CUE", "status": 0, "error": ""}
 # the pin check: a good card the first time, a solder bridge to ground after that
-PINS = [{"gpio": 16, "name": "DAC data (DIN)", "f": 0, "to": -1}, {"gpio": 17, "name": "DAC bit clock (BCK)", "f": 0, "to": -1},
-        {"gpio": 18, "name": "DAC word clock (LRCK)", "f": 0, "to": -1}, {"gpio": 24, "name": "Wavetable volume data", "f": 0, "to": -1},
-        {"gpio": 25, "name": "Wavetable volume clock", "f": 0, "to": -1}, {"gpio": 28, "name": "MIDI out", "f": 16, "to": -1}]
+# as a PicoGUS v2.1 in a running PC answers
+PINS = ([{"gpio": 16, "name": "DAC data (DIN)", "at": "U10 pin 14", "f": 0},
+         {"gpio": 17, "name": "DAC bit clock (BCK)", "at": "U10 pin 13", "f": 0},
+         {"gpio": 18, "name": "DAC word clock (LRCK)", "at": "U10 pin 15", "f": 0},
+         {"gpio": 24, "name": "Wavetable volume data", "at": "U13 pin 4", "f": 0},
+         {"gpio": 25, "name": "Wavetable volume clock", "at": "U13 pin 5", "f": 0}]
+        + [{"gpio": 6 + i, "name": f"ISA address {i}", "at": at, "f": 32, "s": 7} for i, at in enumerate(
+            ["U1 pin 4", "U1 pin 7", "U1 pin 12", "U1 pin 9", "U2 pin 4", "U2 pin 7", "U2 pin 12", "U2 pin 9", "U7 pin 14", "U7 pin 12"])]
+        + [{"gpio": 4, "name": "ISA write (IOW)", "at": "U4 pin 6", "f": 32, "s": 6},
+           {"gpio": 5, "name": "ISA read (IOR)", "at": "U4 pin 3", "f": 32, "s": 6},
+           {"gpio": 19, "name": "DMA acknowledge (DACK)", "at": "U3 pin 6", "f": 32, "s": 2},
+           {"gpio": 20, "name": "DMA terminal count (TC)", "at": "U7 pin 18", "f": 32, "s": 1},
+           {"gpio": 27, "name": "Address/data switch", "at": "U1, U2 pin 1", "f": 16, "s": 1},
+           {"gpio": 21, "name": "Interrupt (IRQ)", "at": "U7 pin 15", "f": 16, "s": 1},
+           {"gpio": 22, "name": "DMA request (DRQ)", "at": "U7 pin 17", "f": 16},
+           {"gpio": 26, "name": "Bus wait (IOCHRDY)", "at": "U6 pin 4", "f": 16, "s": 1},
+           {"gpio": 28, "name": "MIDI out", "at": "U4 pin 12", "f": 16, "s": 2},
+           {"gpio": 2, "name": "Boot ROM select 0", "at": "U17 pin 14", "f": 16, "s": 2},
+           {"gpio": 3, "name": "Boot ROM select 1", "at": "U17 pin 2", "f": 16, "s": 1}])
 pin_checks = [0]
 IMAGES = ["DOOM2.ISO", "TOMBRAID.CUE", "<b>WC3 & co</b>.CUE"] + [f"GAME{i:02}.ISO" for i in range(1, 22)]
 log = []
@@ -153,6 +169,9 @@ class Handler(BaseHTTPRequestHandler):
             bad = [dict(p) for p in PINS]
             bad[1]["f"] = 5
             bad[3]["to"], bad[4]["to"] = 25, 24
+            bad[13]["f"] = 96           # address 8: nothing drives the pin
+            bad[20]["f"] = 18           # the interrupt line is held high
+            bad[9].update(s=2)          # address 4 has not changed
             return self.send(200, {"pins": bad})
         if path == "/api/test/midi":
             ch = int(form.get("ch", 1))

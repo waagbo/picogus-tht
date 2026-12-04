@@ -30,7 +30,11 @@
 //    pad's output overrides, so the mode's PIO programs keep the pins and run
 //    on. It finds a pin held at a level and two pins joined, the faults of a
 //    solder bridge. An open joint looks no different from a good one here: the
-//    chips' inputs take no current.
+//    chips' inputs take no current. That is for the pins that stay on the card.
+//    The pins of the ISA side are only looked at, as driving them would reach
+//    the PC: an input is seen to change, to stay at a level or to follow its
+//    own pull resistor (nothing drives it: an open joint), and an output is
+//    compared with the level this firmware drives.
 
 #include <string.h>
 
@@ -38,6 +42,7 @@
 #if PICO_ON_DEVICE
 #include "hardware/gpio.h"
 #include "hardware/pio.h"
+#include "hardware/structs/io_bank0.h"
 #include "hardware/structs/pads_bank0.h"
 #endif
 
@@ -211,17 +216,26 @@ const char *web_selftest_midi(uint8_t channel) {
 }
 #endif // SOUND_MPU
 
+static void pins_task(uint32_t now_us);
+
 void web_selftest_task(uint32_t now_us) {
 #ifdef SOUND_MPU
     if (notes.busy) {
         notes_run(now_us);
     }
-#else
-    (void)now_us;
 #endif
+    pins_task(now_us);
 }
 
 // ---- pin check ------------------------------------------------------------------
+
+// The chip pin a GPIO goes to is named on the PicoGUS v2.1, whose schematic
+// these come from
+#if PICOGUS_BOARD_V21
+#define AT(pin) pin
+#else
+#define AT(pin) NULL
+#endif
 
 // Pins this firmware drives into chips on the card, with nothing else on the
 // net that drives or loads it
@@ -229,40 +243,75 @@ static const struct {
     uint8_t gpio;
     uint8_t group;          // pins of one chip are checked against each other
     const char *name;
+    const char *at;
 } test_pins[] = {
 #ifdef PICO_AUDIO_I2S_DATA_PIN
-    {PICO_AUDIO_I2S_DATA_PIN, 0, "DAC data (DIN)"},
-    {PICO_AUDIO_I2S_CLOCK_PIN_BASE, 0, "DAC bit clock (BCK)"},
-    {PICO_AUDIO_I2S_CLOCK_PIN_BASE + 1, 0, "DAC word clock (LRCK)"},
+    {PICO_AUDIO_I2S_DATA_PIN, 0, "DAC data (DIN)", AT("U10 pin 14")},
+    {PICO_AUDIO_I2S_CLOCK_PIN_BASE, 0, "DAC bit clock (BCK)", AT("U10 pin 13")},
+    {PICO_AUDIO_I2S_CLOCK_PIN_BASE + 1, 0, "DAC word clock (LRCK)", AT("U10 pin 15")},
 #endif
 #if PICOGUS_BOARD_V21
     // M62429, the volume control of the wavetable header
-    {24, 1, "Wavetable volume data"},
-    {25, 1, "Wavetable volume clock"},
+    {24, 1, "Wavetable volume data", "U13 pin 4"},
+    {25, 1, "Wavetable volume clock", "U13 pin 5"},
 #endif
 };
 #define TEST_PINS (sizeof(test_pins) / sizeof(test_pins[0]))
 
-#define PIN_SETTLE_US 5         // a driven pin
-#define PIN_FLOAT_US 40         // a pin left to its pull resistor (about 50 kohm into a few pF)
-
-#if PICO_ON_DEVICE
-// Pins that are only looked at: a wrong level on them is a fault, and driving
-// them would be heard by a MIDI device or seen by the PC
+// The ISA side. Driving these would reach the PC: the address and data lines go
+// through bus switches to the slot, the strobes come out of gates, and the
+// interrupt, DMA and wait lines go on to the slot. They are only looked at.
+// GPIO numbers as in isa/isa_io.pio and isa/isa_dma.pio.
+//
+// Inputs: what drives them is a chip of the card, and behind it the PC
 static const struct {
     uint8_t gpio;
     const char *name;
+    const char *at;
+} in_pins[] = {
+    {6, "ISA address 0", AT("U1 pin 4")}, {7, "ISA address 1", AT("U1 pin 7")},
+    {8, "ISA address 2", AT("U1 pin 12")}, {9, "ISA address 3", AT("U1 pin 9")},
+    {10, "ISA address 4", AT("U2 pin 4")}, {11, "ISA address 5", AT("U2 pin 7")},
+    {12, "ISA address 6", AT("U2 pin 12")}, {13, "ISA address 7", AT("U2 pin 9")},
+    {14, "ISA address 8", AT("U7 pin 14")}, {15, "ISA address 9", AT("U7 pin 12")},
+    {4, "ISA write (IOW)", AT("U4 pin 6")}, {5, "ISA read (IOR)", AT("U4 pin 3")},
+    {19, "DMA acknowledge (DACK)", AT("U3 pin 6")}, {20, "DMA terminal count (TC)", AT("U7 pin 18")},
+};
+#define IN_PINS (sizeof(in_pins) / sizeof(in_pins[0]))
+
+// Outputs of this firmware: a level other than the one it drives is a fault
+static const struct {
+    uint8_t gpio;
+    const char *name;
+    const char *at;
 } watch_pins[] = {
+    {27, "Address/data switch", AT("U1, U2 pin 1")},
+    {21, "Interrupt (IRQ)", AT("U7 pin 15")},
+    {22, "DMA request (DRQ)", AT("U7 pin 17")},
+    {26, "Bus wait (IOCHRDY)", AT("U6 pin 4")},
 #ifdef PICO_DEFAULT_UART_TX_PIN
-    {PICO_DEFAULT_UART_TX_PIN, "MIDI out"},
+    {PICO_DEFAULT_UART_TX_PIN, "MIDI out", AT("U4 pin 12")},
 #endif
 #ifdef PICOGUS_BOOTROM_SEL0_PIN
-    {PICOGUS_BOOTROM_SEL0_PIN, "Boot ROM select 0"},
-    {PICOGUS_BOOTROM_SEL1_PIN, "Boot ROM select 1"},
+    {PICOGUS_BOOTROM_SEL0_PIN, "Boot ROM select 0", AT("U17 pin 14")},
+    {PICOGUS_BOOTROM_SEL1_PIN, "Boot ROM select 1", AT("U17 pin 2")},
 #endif
 };
 #define WATCH_PINS (sizeof(watch_pins) / sizeof(watch_pins[0]))
+_Static_assert(WATCH_PINS <= WEB_PIN_WATCH_MAX, "room for the watched pins");
+_Static_assert(TEST_PINS + IN_PINS + WATCH_PINS <= WEB_SELFTEST_MAX_PINS, "room for all pins");
 
+#define PIN_SETTLE_US 5         // a driven pin
+#define PIN_FLOAT_US 40         // a pin left to its pull resistor (about 50 kohm into a few pF)
+// Looking at the ISA pins: rounds of a spell with pull-ups and one with
+// pull-downs, each of bursts of samples a while apart. About 5 ms in all.
+#define LOOK_ROUNDS 3
+#define LOOK_BURSTS 16
+#define LOOK_SAMPLES 8
+#define LOOK_GAP_US 50
+#define LOOK_DRIVEN_MIN 16      // samples of a driven level before a wrong one counts
+
+#if PICO_ON_DEVICE
 static uint32_t pin_pads[TEST_PINS + 1];
 
 static void pin_begin(uint32_t i, uint gpio) {
@@ -294,22 +343,93 @@ static bool pin_read(uint gpio) {
     busy_wait_us_32(PIN_FLOAT_US);
     return gpio_get(gpio);
 }
+
+#define PIN_EDGES (GPIO_IRQ_EDGE_FALL | GPIO_IRQ_EDGE_RISE)
+
+// The pads latch the edges on a pin whether an interrupt asks for them or not:
+// start counting from here
+static void pins_forget_edges(void) {
+    for (uint32_t i = 0; i < IN_PINS; ++i) {
+        gpio_acknowledge_irq(in_pins[i].gpio, PIN_EDGES);
+    }
+}
+
+// Look at the ISA pins without driving any. The pull resistors of the inputs
+// are no match for a chip's output, so a driven pin does not notice; a pin with
+// nothing on it follows them. (A floating pin of an RP2350 with erratum E9
+// stays high under its pull-down: it then passes for a pin held high.)
+static void pins_look(web_pin_look_t *l) {
+    uint32_t mask = 0, pads[IN_PINS];
+    memset(l, 0, sizeof(*l));
+    for (uint32_t i = 0; i < IN_PINS; ++i) {
+        uint gpio = in_pins[i].gpio;
+        mask |= 1u << gpio;
+        pads[i] = pads_bank0_hw->io[gpio];
+        // before the pull resistors make edges of their own
+        if (io_bank0_hw->intr[gpio / 8] & (PIN_EDGES << (4 * (gpio % 8)))) {
+            l->changed |= 1u << gpio;
+        }
+    }
+    l->and_up = l->and_down = mask;
+    for (uint32_t round = 0; round < 2 * LOOK_ROUNDS; ++round) {
+        bool up = !(round & 1);
+        for (uint32_t i = 0; i < IN_PINS; ++i) {
+            gpio_set_pulls(in_pins[i].gpio, up, !up);
+        }
+        busy_wait_us_32(PIN_FLOAT_US);
+        uint32_t all = mask, any = 0;
+        for (uint32_t burst = 0; burst < LOOK_BURSTS; ++burst) {
+            for (uint32_t k = 0; k < LOOK_SAMPLES; ++k) {
+                uint32_t v = gpio_get_all();
+                all &= v;
+                any |= v;
+            }
+            for (uint32_t w = 0; w < WATCH_PINS; ++w) {
+                uint gpio = watch_pins[w].gpio;
+                uint32_t status = io_bank0_hw->io[gpio].status;
+                if (!(status & IO_BANK0_GPIO0_STATUS_OETOPAD_BITS)
+                    || !(pads_bank0_hw->io[gpio] & PADS_BANK0_GPIO0_IE_BITS)) {
+                    continue;       // not driven now, or its level cannot be read
+                }
+                bool level = status & IO_BANK0_GPIO0_STATUS_OUTTOPAD_BITS;
+                if (l->driven[w][level] < UINT16_MAX) ++l->driven[w][level];
+                if (!(status & IO_BANK0_GPIO0_STATUS_INFROMPAD_BITS) == level) ++l->wrong[w][level];
+            }
+            busy_wait_us_32(LOOK_GAP_US);
+        }
+        if (up) {
+            l->and_up &= all;
+            l->or_up |= any;
+        } else {
+            l->and_down &= all;
+            l->or_down |= any;
+        }
+    }
+    for (uint32_t i = 0; i < IN_PINS; ++i) {
+        pads_bank0_hw->io[in_pins[i].gpio] = pads[i];
+    }
+    busy_wait_us_32(PIN_FLOAT_US);
+    pins_forget_edges();
+}
 #else
 // the unit test's model of the pins
 void test_pin_drive(unsigned gpio, bool high);
 void test_pin_release(unsigned gpio, bool high);
 bool test_pin_read(unsigned gpio);
+void test_pins_look(web_pin_look_t *l);
 #define pin_begin(i, gpio) ((void)0)
 #define pin_end(i, gpio) ((void)0)
 #define pin_drive test_pin_drive
 #define pin_release test_pin_release
 #define pin_read test_pin_read
+#define pins_look test_pins_look
+#define pins_forget_edges() ((void)0)
 #endif
 
 uint32_t web_selftest_pins(web_selftest_pin_t *out, uint32_t max) {
     uint32_t n = 0;
     for (uint32_t i = 0; i < TEST_PINS && n < max; ++i, ++n) {
-        out[n] = (web_selftest_pin_t){.gpio = test_pins[i].gpio, .name = test_pins[i].name, .bridge = -1};
+        out[n] = (web_selftest_pin_t){.gpio = test_pins[i].gpio, .name = test_pins[i].name, .at = test_pins[i].at, .bridge = -1};
         pin_begin(i, test_pins[i].gpio);
         pin_release(test_pins[i].gpio, false);
     }
@@ -350,32 +470,43 @@ uint32_t web_selftest_pins(web_selftest_pin_t *out, uint32_t max) {
     for (uint32_t i = 0; i < tested; ++i) {
         pin_end(i, out[i].gpio);
     }
-#if PICO_ON_DEVICE
-    // pins that are only looked at
-    for (uint32_t i = 0; i < WATCH_PINS && n < max; ++i) {
-        uint gpio = watch_pins[i].gpio;
-        gpio_function_t func = gpio_get_function(gpio);
-        bool want;
-        if (func == GPIO_FUNC_UART) {
-            want = true;            // a UART output idles high
-        } else if (func == GPIO_FUNC_SIO && gpio_is_dir_out(gpio)) {
-            want = gpio_get_out_level(gpio);
-        } else {
-            continue;               // this firmware does not drive it
-        }
-        // MIDI data passing by takes the pin low for 9 bit times (288 us) at
-        // most: look for longer than that
-        bool seen = false;
-        for (uint32_t k = 0; k < 200 && !seen; ++k) {
-            seen = gpio_get(gpio) == want;
-            if (!seen) busy_wait_us_32(4);
-        }
-        out[n] = (web_selftest_pin_t){.gpio = (uint8_t)gpio, .name = watch_pins[i].name, .bridge = -1,
-            .flags = (uint8_t)(WEB_PIN_WATCHED | (seen ? 0 : want ? WEB_PIN_NOT_HIGH : WEB_PIN_NOT_LOW))};
-        ++n;
+
+    // the ISA side, only looked at
+    web_pin_look_t look;
+    pins_look(&look);
+    for (uint32_t i = 0; i < IN_PINS && n < max; ++i, ++n) {
+        uint32_t bit = 1u << in_pins[i].gpio;
+        bool high_up = look.and_up & bit, low_down = !(look.or_down & bit);
+        uint8_t seen = 0;
+        if ((look.or_up | look.or_down) & bit) seen |= WEB_PIN_SEEN_HIGH;
+        if (!(look.and_up & look.and_down & bit)) seen |= WEB_PIN_SEEN_LOW;
+        if ((look.changed | (look.or_up & ~look.and_up) | (look.or_down & ~look.and_down)) & bit) seen |= WEB_PIN_SEEN_CHANGE;
+        out[n] = (web_selftest_pin_t){.gpio = in_pins[i].gpio, .name = in_pins[i].name, .at = in_pins[i].at, .bridge = -1,
+            .flags = (uint8_t)(WEB_PIN_INPUT | (high_up && low_down ? WEB_PIN_FLOATS : 0)), .seen = seen};
     }
-#endif
+    for (uint32_t i = 0; i < WATCH_PINS && n < max; ++i, ++n) {
+        uint8_t f = WEB_PIN_WATCHED, seen = 0;
+        for (int level = 0; level < 2; ++level) {
+            if (look.driven[i][level]) seen |= level ? WEB_PIN_SEEN_HIGH : WEB_PIN_SEEN_LOW;
+            // a level it never reaches; an edge that a sample caught does not count
+            if (look.driven[i][level] >= LOOK_DRIVEN_MIN && look.wrong[i][level] == look.driven[i][level]) {
+                f |= level ? WEB_PIN_NOT_HIGH : WEB_PIN_NOT_LOW;
+            }
+        }
+        out[n] = (web_selftest_pin_t){.gpio = watch_pins[i].gpio, .name = watch_pins[i].name, .at = watch_pins[i].at, .bridge = -1,
+            .flags = f, .seen = seen};
+    }
     return n;
+}
+
+// The ISA inputs count their changes from the last pin check. The first one
+// counts from here: a few seconds after the start, when the pins have settled.
+static void pins_task(uint32_t now_us) {
+    static bool armed;
+    if (!armed && now_us > 3000000u) {
+        armed = true;
+        pins_forget_edges();
+    }
 }
 
 bool web_selftest_pins_wavetable(void) {

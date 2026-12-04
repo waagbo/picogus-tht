@@ -16,8 +16,8 @@ card emulation. Open the card's address in a browser to:
 * upload files: a SysEx file (`.syx`) to send to MIDI out, or a firmware
   update (`.uf2`)
 * test the card without a DOS program: a test tone on the left and the right
-  channel, test notes on the MIDI out, and a check for shorted pins at the
-  audio chips (see [Self test](#self-test))
+  channel, test notes on the MIDI out, and a check of the pins to the chips
+  of the card (see [Self test](#self-test))
 
 The page is a text-mode setup program, as sound cards came with: one 80x25
 screen in the 16 VGA colours, worked with the keyboard or the mouse (see
@@ -103,8 +103,9 @@ pins to its audio chips, with nothing running on the PC:
   in intelligent mode; an MPU-401 that is only in that mode, as it is from
   power-on until a program asks for UART mode, takes them. They set the
   volume of their channel (controller 7) to 100.
-* **Pin Check** looks for solder bridges at the pins that go from the
-  RP2040/RP2350 to the audio chips: the three I2S pins to the DAC and, on
+* **Pin Check** looks at the pins that go from the RP2040/RP2350 to the
+  chips of the card. It looks for solder bridges at the pins to the audio
+  chips, which it can drive: the three I2S pins to the DAC and, on
   the PicoGUS v2.1, the two pins to the wavetable volume chip (M62429). Each
   pin is driven high and low and read back, alone and against the other pins
   of its chip:
@@ -116,14 +117,52 @@ pins to its audio chips, with nothing running on the PC:
   | Joined to GPIO n | the pin follows that pin both ways |
   | OK, pulled low/high | let go, the pin moves to that level: something on the net pulls it, which is no fault by itself |
 
-  The MIDI output and, on firmware with the v2.1 boot ROM, its two select
-  pins are only looked at: `Stuck low` or `Stuck high` there means the pin is
-  not at the level the firmware drives.
+  **An open solder joint does not show** on these pins: the chips' inputs
+  take no current, so a pin with nothing on it looks like a good one. This
+  part takes about a millisecond, in which the audio output is disturbed; it
+  goes through the pads' output overrides, so the mode keeps running.
 
-  **An open solder joint does not show**: the chips' inputs take no current,
-  so a pin with nothing on it looks like a good one. The check takes about a
-  millisecond, in which the audio output is disturbed; it goes through the
-  pads' output overrides, so the mode keeps running.
+  The pins of the ISA side are **only looked at**. Driving them would reach
+  the PC: the address and data lines go through bus switches to the slot, and
+  the interrupt, DMA and wait lines go on to it, so a test pattern there can
+  crash a running PC. What looking gives:
+
+  | Pin | Result | What the card saw |
+  |---|---|---|
+  | input | OK, changes | edges on the pin since the check before, or since power-on |
+  | input | High/Low, no change | a level and no edge: no fault, the PC has not used that line (DACK and TC only move during DMA) |
+  | input | Not connected | the pin follows its own pull-up and pull-down: nothing drives it, an open joint at the chip or at the module |
+  | output | OK, drives low/high/both | the pin is at the level the firmware drives |
+  | output | Stuck low, Stuck high | it never reaches that level: joined to a supply pin or to another output |
+  | output | Not driven now | the mode does not use the pin |
+
+  The inputs are ISA address 0 to 9, the IOW and IOR strobes, DACK and TC.
+  The outputs are the address/data switch, IRQ, DRQ, IOCHRDY, the MIDI output
+  and, on firmware with the v2.1 boot ROM, its two select pins. On the
+  PicoGUS v2.1 each row names the chip pin the GPIO goes to. The address rows
+  are folded into one while all of them change.
+
+  What this leaves out:
+
+  * **Bridges between bus-side pins** are not looked for. One between two
+    address or data lines of the slot disturbs the whole PC, and one on the
+    card's side of the bus switches shows as a card that `pgusinit` does not
+    find.
+  * **The data lines** are only on the pins while the PC reads or writes a
+    port of the card, so they are not seen here; `pgusinit` talking to the
+    card is their test.
+  * **The chips with no pin on the RP2040/RP2350**: the reset and bus-enable
+    logic, the 5 V drivers towards the slot, the op-amp, and on the v2.1 the
+    boot ROM with its decoder.
+  * On an RP2350 with erratum E9 a pin with nothing on it stays high under
+    its pull-down, and then shows as `High, no change` instead of `Not
+    connected`.
+  * With the card out of the PC, or the PC off, the inputs show whatever the
+    unpowered bus leaves on them: the rows of the ISA side only mean
+    something in a PC that is running.
+
+  Looking takes about 5 ms, in which the core that serves the web page does
+  nothing else.
 
 The Test Status box shows what the card reports: the sample rate and the GPIOs
 of the I2S output, whether its pins and state machine are set up, how many
@@ -328,7 +367,7 @@ The web page uses this API; scripts can too. Forms are
 | `POST /api/upload/firmware` | body: a `.uf2` file |
 | `GET /api/test` | state of the self test: audio output, test tone, test notes |
 | `POST /api/test/tone` | `ch=1` left, `2` right, `3` both, `0` stop; `ms=` how long, up to 10000 (2000 if left out) |
-| `POST /api/test/pins` | run the pin check: `{"pins":[{"gpio","name","f","to"}]}`, `f` bits 1 not high, 2 not low, 4 held low, 8 held high when let go, 16 only looked at; `to` the GPIO it is joined to or -1 |
+| `POST /api/test/pins` | run the pin check: `{"pins":[{"gpio","name","at","f","s","to"}]}`. `at` the chip pin, where the board is known; `f` bits 1 not high, 2 not low, 4 held low, 8 held high when let go, 16 an output that is only looked at, 32 an input that is only looked at, 64 nothing drives that input; `s` bits 1 low seen, 2 high seen, 4 the input changed; `to` the GPIO a driven pin is joined to. `at`, `s` and `to` are left out when empty |
 | `POST /api/test/midi` | `ch=1..16`: play the test notes on that MIDI channel (1 if left out), drums on channel 10 |
 | `GET /api/cd` | list CD images on the USB drive (answers `{"busy":true}` until the list is ready) |
 | `POST /api/cd/load` | `index=n` from the list, 0 to eject |
