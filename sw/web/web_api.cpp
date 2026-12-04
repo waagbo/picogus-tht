@@ -242,6 +242,11 @@ void json_features(Json &j) {
 #if PICOGUS_WEB_MDNS
     j.item("mdns");
 #endif
+    web_selftest_info_t test;
+    web_selftest_get(&test);
+    if (test.rate) {
+        j.item("tone");     // this mode has an audio output for the test tone
+    }
     j.close(']');
 }
 
@@ -421,6 +426,78 @@ void h_wifi(http_conn_t *c) {
     web_wifi_request_connect();
 }
 
+// ---- self test ---------------------------------------------------------------
+
+void send_test(http_conn_t *c) {
+    web_selftest_info_t t;
+    web_selftest_get(&t);
+    Json j(web_scratch, WEB_SCRATCH_SIZE);
+    j.open(nullptr, '{');
+    j.open("audio", '{');
+    j.kv("rate", (int32_t)t.rate);
+    j.kv("data", t.data_pin);
+    j.kv("clock", t.clock_pin);
+    j.kv("pins", t.pins_ok);
+    j.kv("on", t.sm_on);
+    j.close('}');
+    j.open("tone", '{');
+    j.kv("ch", t.tone_channels);
+    j.kv("ms", (int32_t)t.tone_ms);
+    j.kv("sent", (int32_t)(t.tone_sent & 0x7fffffff));
+    j.close('}');
+#ifdef SOUND_MPU
+    j.open("midi", '{');
+    j.kv("busy", t.midi_busy);
+    j.kv("held", t.midi_held);
+    j.kv("ch", t.midi_channel);
+    j.kv("sent", (int32_t)(t.midi_sent & 0x7fffffff));
+    j.close('}');
+#endif
+    j.close('}');
+    http_send_json(c, j.buf, j.len);
+}
+
+void h_test(http_conn_t *c) {
+    send_test(c);
+}
+
+void h_test_tone(http_conn_t *c) {
+    // ch=<0 stop, 1 left, 2 right, 3 both>[&ms=<how long, 2000 if left out>]
+    const char *form = http_form_body(c);
+    int32_t ch, ms = 2000;
+    char tmp[16];
+    if (!http_form_get_int(form, "ch", &ch) || ch < 0 || ch > 3
+        || (http_form_get(form, "ms", tmp, sizeof(tmp)) && (!http_form_get_int(form, "ms", &ms) || ms < 0 || ms > 10000))) {
+        http_send_error(c, 400, "invalid value");
+        return;
+    }
+    const char *err = web_selftest_tone((uint8_t)ch, (uint32_t)ms);
+    if (err) {
+        http_send_error(c, 409, err);
+        return;
+    }
+    send_test(c);
+}
+
+#ifdef SOUND_MPU
+void h_test_midi(http_conn_t *c) {
+    // ch=<MIDI channel of the notes, 1-16; 1 if left out>
+    const char *form = http_form_body(c);
+    int32_t ch = 1;
+    char tmp[16];
+    if (http_form_get(form, "ch", tmp, sizeof(tmp)) && (!http_form_get_int(form, "ch", &ch) || ch < 1 || ch > 16)) {
+        http_send_error(c, 400, "invalid value");
+        return;
+    }
+    const char *err = web_selftest_midi((uint8_t)ch);
+    if (err) {
+        http_send_error(c, 409, err);
+        return;
+    }
+    send_test(c);
+}
+#endif
+
 #ifdef SOUND_MPU
 int hexval(char ch) {
     if (ch >= '0' && ch <= '9') return ch - '0';
@@ -543,6 +620,11 @@ const web_route_t web_routes[] = {
     {"/api/reboot",     HTTP_POST, nullptr, nullptr, h_reboot, nullptr},
     {"/api/mode",       HTTP_POST, nullptr, nullptr, h_mode, nullptr},
     {"/api/wifi",       HTTP_POST, nullptr, nullptr, h_wifi, nullptr},
+    {"/api/test",       HTTP_GET,  nullptr, nullptr, h_test, nullptr},
+    {"/api/test/tone",  HTTP_POST, nullptr, nullptr, h_test_tone, nullptr},
+#ifdef SOUND_MPU
+    {"/api/test/midi",  HTTP_POST, nullptr, nullptr, h_test_midi, nullptr},
+#endif
 #ifdef SOUND_MPU
     {"/api/midi",       HTTP_POST, nullptr, nullptr, h_midi, nullptr},
     {"/api/upload/syx", HTTP_POST, web_syx_begin, web_syx_body, web_syx_finish, web_syx_abort},

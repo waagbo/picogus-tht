@@ -542,6 +542,7 @@ function mainMenu() {
     {label: "&WiFi Network", run: wifi, desc: "Join another wireless network."},
     {label: "&Firmware Update", run: firmware, desc: "Install new firmware from a file."},
     {label: "Card I&nformation", run: information, desc: "Show the state of the card."},
+    {label: "Self &Test", sub: 1, run: selfTest, desc: "Play a test tone and MIDI test notes."},
     {label: "&Display", run: display, desc: "Choose the colours of this screen."},
     "-",
     {label: "S&ave Settings", run: saveSettings, desc: "Keep the settings after a restart."},
@@ -844,6 +845,53 @@ function information() {
   };
   v.paint();
   show(v);
+}
+
+// Test tone on the audio output and test notes on the MIDI port, with what
+// the card reports about them
+function selfTest() {
+  let t = null, timer = 0;
+  const lines = h("div");
+  const run = (path, form, what) => async () => {
+    const j = await call(path, form);
+    if (j) { t = j; v.paint(); say(what); }
+  };
+  const tone = (label, ch, desc, what) => ({label, desc, off: !has("tone"), run: run("/api/test/tone", {ch}, what)});
+  const notes = (label, ch, desc) => ({label, desc, run: run("/api/test/midi", {ch}, "Playing notes on MIDI channel " + ch + ".")});
+  const v = menu("Self Test", [
+    tone("&Left Tone", 1, "Low tone (440 Hz) on the left channel.", "Left: low tone for 2 seconds."),
+    tone("&Right Tone", 2, "High tone (880 Hz) on the right channel.", "Right: high tone for 2 seconds."),
+    tone("&Both Tones", 3, "Both tones at once.", "Both tones for 2 seconds."),
+    tone("&Stop Tone", 0, "Stop the test tone.", "Tone stopped."),
+    has("mpu") && "-",
+    has("mpu") && notes("&MIDI Notes", 1, "Notes on channel 1, drums on channel 10."),
+    has("mpu") && notes("MIDI Notes for M&T-32", 2, "Notes on channel 2, drums on channel 10."),
+  ].filter(Boolean), {closed: () => clearInterval(timer)});
+  v.wins.push(win("Test Status", "single", 62, lines));
+  v.paint = () => {
+    const out = [];
+    if (!t) out.push("Asking the card.");
+    else {
+      const a = t.audio, n = t.tone, m = t.midi;
+      out.push("Audio  " + (!a.rate ? "This mode has no audio output"
+        : a.data < 0 ? a.rate + " Hz"
+        : "I2S " + (!a.pins ? "pins not set up" : a.on ? "running" : "stopped") + ", " + a.rate + " Hz, GPIO " + a.data + " data, "
+          + a.clock + "-" + (a.clock + 1) + " clocks"));
+      if (a.rate) out.push("Tone   " + (n.ch ? ["", "Left", "Right", "Left and right"][n.ch] + ", " + (n.ms / 1000).toFixed(1) + " s to go"
+        : "Off, " + n.sent + " samples sent to the DAC"));
+      if (m) out.push("MIDI   " + (m.busy ? "Playing on channel " + m.ch : m.held ? "On hold: MPU-401 intelligent mode"
+        : "Idle, " + m.sent + " bytes sent to the MIDI port"));
+    }
+    lines.replaceChildren(...out.map(x => pre(x.slice(0, 58))));
+  };
+  v.paint();
+  show(v);
+  const ask = async () => {
+    if (quiet || D.hidden || !stack.includes(v)) return;
+    try { t = await api("/api/test"); v.paint(); } catch (e) { /* the status poll reports a lost card */ }
+  };
+  timer = setInterval(ask, 500);
+  ask();
 }
 
 function display() {

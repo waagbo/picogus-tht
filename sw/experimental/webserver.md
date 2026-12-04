@@ -9,6 +9,7 @@ PicoGUS v1.x and Femto boards with a Pico W or Pico 2 W get a small web page:
 - Choosing CD images.
 - Controls for an mt32-pi on the MIDI out: synth, ROM set, SoundFont, MT-32 display text, resets.
 - Sending SysEx files to MIDI out.
+- A self test: test tones on the left and right channel, and test notes on the MIDI out.
 - Firmware updates.
 
 Set up WiFi with `pgusinit /wifissid` and `/wifipass`; `pgusinit /wifistatus` shows the address. The web server runs only on the second core, at the lowest priority, and stays out of the way of the ISA bus and audio. See `sw/web/README.md`.

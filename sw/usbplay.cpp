@@ -48,6 +48,10 @@ extern Settings settings;
 
 #ifdef WEBSERVER
 #include "web/web.h"
+#else
+// the web server's test tone (Self Test screen)
+#define web_tone_set_rate(hz) ((void)0)
+#define web_tone_apply(word) (word)
 #endif
 
 #ifdef CDROM
@@ -83,7 +87,7 @@ void audio_sample_handler(void) {
     sample_l = clamp16(sample_l);
     sample_r = clamp16(sample_r);
 
-    audio_pio->txf[PICO_AUDIO_I2S_SM] = ((sample_l & 0xFFFF) | (sample_r << 16));
+    audio_pio->txf[PICO_AUDIO_I2S_SM] = web_tone_apply((sample_l & 0xFFFF) | (sample_r << 16));
 }
 #endif // CDROM
 
@@ -109,6 +113,7 @@ void play_usb() {
 
 #ifdef CDROM
     init_audio();
+    web_tone_set_rate(44100);
     cd_fifo = cdrom_audio_fifo_peek(&cdrom);
     set_volume(CMD_CDVOL);
 

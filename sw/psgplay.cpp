@@ -74,6 +74,10 @@ extern Settings settings;
 
 #ifdef WEBSERVER
 #include "web/web.h"
+#else
+// the web server's test tone (Self Test screen)
+#define web_tone_set_rate(hz) ((void)0)
+#define web_tone_apply(word) (word)
 #endif
 
 #define audio_pio __CONCAT(pio, PICO_AUDIO_I2S_PIO)
@@ -117,7 +121,7 @@ void audio_sample_handler(void) {
     sample_l = clamp16(sample_l);
     sample_r = clamp16(sample_r);
 
-    audio_pio->txf[PICO_AUDIO_I2S_SM] = ((sample_l & 0xFFFF) | (sample_r << 16));
+    audio_pio->txf[PICO_AUDIO_I2S_SM] = web_tone_apply((sample_l & 0xFFFF) | (sample_r << 16));
 }
 
 void play_psg() {
@@ -145,6 +149,7 @@ void play_psg() {
 #endif
 
     init_audio();
+    web_tone_set_rate(44100);
     set_volume(CMD_PSGVOL);
 
     // Use the PWM peripheral to trigger an IRQ at 44100Hz

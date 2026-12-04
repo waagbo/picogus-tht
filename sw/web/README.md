@@ -15,6 +15,8 @@ card emulation. Open the card's address in a browser to:
   text on the MT-32 display, GM/GS/MT-32 resets, all notes off, raw MIDI bytes
 * upload files: a SysEx file (`.syx`) to send to MIDI out, or a firmware
   update (`.uf2`)
+* test the card without a DOS program: a test tone on the left and the right
+  channel, and test notes on the MIDI out (see [Self test](#self-test))
 
 The page is a text-mode setup program, as sound cards came with: one 80x25
 screen in the 16 VGA colours, worked with the keyboard or the mouse (see
@@ -80,6 +82,31 @@ To work on the page without a card, `make -C sw/web/test card` runs a mock
 card on `http://127.0.0.1:8080/` that serves the page from `www/` as the
 firmware would, and `make -C sw/web/test ui` runs the page through a browser,
 once with the keyboard only and once with the mouse only.
+
+### Self test
+
+Self Test in the main menu checks the two outputs of the card by ear, with
+nothing running on the PC:
+
+* **Left Tone, Right Tone, Both Tones** play a sine for 2 seconds: 440 Hz on
+  the left channel, 880 Hz on the right, so swapped channels are heard. The
+  tone takes the place of what the mode plays, in the last step before the
+  I2S output to the DAC. It is at -12 dB of full scale whatever the volume
+  settings are, and needs nothing from the PC. MPU-401 mode has no audio
+  output and no tone; USB mode has one in firmware with CD-ROM emulation.
+* **MIDI Notes** plays a piano (C, E, G, C and their chord) on MIDI channel 1
+  and four drums on channel 10, about 3.5 seconds: a wavetable board on the
+  header and a synth on the external MIDI out both get them. **MIDI Notes for
+  MT-32** plays the notes on channel 2, as an MT-32 does not listen on
+  channel 1. The notes are refused while a program uses the MPU-401 in
+  intelligent mode. They set the volume of their channel (controller 7) to
+  100.
+
+The Test Status box shows what the card reports: the sample rate and the GPIOs
+of the I2S output, whether its pins and state machine are set up, how many
+samples of tone went to the DAC, and how many bytes went to the MIDI port. A
+tone that is counted there but not heard points at the hardware after the
+RP2040/RP2350: the DAC, its supply, or the output stage and jack.
 
 ### How the page is stored
 
@@ -274,6 +301,9 @@ The web page uses this API; scripts can too. Forms are
 | `POST /api/midi` | `hex=F07D0300F7`: complete MIDI messages to send to MIDI out |
 | `POST /api/upload/syx` | body: a `.syx` file |
 | `POST /api/upload/firmware` | body: a `.uf2` file |
+| `GET /api/test` | state of the self test: audio output, test tone, test notes |
+| `POST /api/test/tone` | `ch=1` left, `2` right, `3` both, `0` stop; `ms=` how long, up to 10000 (2000 if left out) |
+| `POST /api/test/midi` | `ch=1..16`: play the test notes on that MIDI channel (1 if left out), drums on channel 10 |
 | `GET /api/cd` | list CD images on the USB drive (answers `{"busy":true}` until the list is ready) |
 | `POST /api/cd/load` | `index=n` from the list, 0 to eject |
 
@@ -281,8 +311,8 @@ The web page uses this API; scripts can too. Forms are
 
 `web/test` runs the real lwIP stack and the web server on a PC over a
 loopback interface. It sends requests in awkward pieces and checks them:
-headers, forms, settings, MIDI checks, SysEx and firmware uploads with
-backpressure, broken and aborted uploads, connection limits, and a 10 minute
+headers, forms, settings, MIDI checks, the self test's tone and notes, SysEx
+and firmware uploads with backpressure, broken and aborted uploads, connection limits, and a 10 minute
 polling run. It also tests the MIDI injection in `mpu401/midi.c`, and that
 the page is served from its pack, with `304` for a copy the browser has.
 
@@ -303,6 +333,7 @@ and that there is never more than one bar.
 | `web_http.c` | HTTP server on the lwIP raw API |
 | `web_api.cpp` | API handlers |
 | `web_upload.c` | firmware and SysEx uploads, MIDI message checks |
+| `web_selftest.c` | self test: the test tone and the MIDI test notes |
 | `web_assets.c` | the files of the web page, read from their pack in flash |
 | `www/index.html`, `www/app.js`, `www/app.css` | the web page |
 | `www/textmode/` | the Textmode design system: colours, components, font |

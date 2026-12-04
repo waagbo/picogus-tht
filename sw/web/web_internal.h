@@ -124,6 +124,33 @@ bool web_asset_get(int index, web_asset_t *asset);
 extern const web_route_t web_routes[];
 extern const uint32_t web_routes_count;
 
+// ---- web_selftest.c --------------------------------------------------------
+
+typedef struct {
+    uint32_t rate;          // sample rate of the mode's audio output, 0 = it has none
+    int8_t data_pin;        // I2S data GPIO, -1 if unknown
+    int8_t clock_pin;       // I2S bit clock GPIO (the word clock is the next one), -1 if unknown
+    bool pins_ok;           // the I2S pins are switched to the audio PIO
+    bool sm_on;             // the I2S state machine runs
+    uint8_t tone_channels;  // test tone playing: bit 0 left, bit 1 right
+    uint32_t tone_ms;       // time left of it
+    uint32_t tone_sent;     // samples of test tone given to the I2S state machine, ever
+    bool midi_busy;         // the test notes are playing
+    bool midi_held;         // MIDI from the web page is on hold (MPU-401 intelligent mode)
+    uint8_t midi_channel;   // channel of the test notes, 1-16
+    uint32_t midi_sent;     // bytes of test notes given to the MIDI port, ever
+} web_selftest_info_t;
+
+void web_selftest_get(web_selftest_info_t *info);
+// Play the test tone: channels bit 0 left (440 Hz), bit 1 right (880 Hz), for
+// ms milliseconds; 0 for either stops it. Returns NULL, or why not.
+const char *web_selftest_tone(uint8_t channels, uint32_t ms);
+// Play the test notes on a MIDI channel (1-16), with drums on channel 10.
+// Returns NULL, or why not.
+const char *web_selftest_midi(uint8_t channel);
+// Call often from web_task(): sends the test notes when they are due
+void web_selftest_task(uint32_t now_us);
+
 // ---- web_upload.c ----------------------------------------------------------
 
 bool web_upload_init(void);  // allocate buffers

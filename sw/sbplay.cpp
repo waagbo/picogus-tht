@@ -96,6 +96,10 @@ void ne2000_core1_task(void);
 
 #ifdef WEBSERVER
 #include "web/web.h"
+#else
+// the web server's test tone (Self Test screen)
+#define web_tone_set_rate(hz) ((void)0)
+#define web_tone_apply(word) (word)
 #endif
 
 #if PICO_ON_DEVICE
@@ -289,7 +293,7 @@ void audio_sample_handler(void) {
     sample_r = clamp16(sample_r);
 #endif
 
-    audio_pio->txf[PICO_AUDIO_I2S_SM] = ((sample_l & 0xFFFF) | (sample_r << 16));
+    audio_pio->txf[PICO_AUDIO_I2S_SM] = web_tone_apply((sample_l & 0xFFFF) | (sample_r << 16));
 }
 
 static __force_inline void opl_drain_commands() {
@@ -377,6 +381,7 @@ void play_adlib() {
     ne2000_core1_init();
 #endif
     init_audio();
+    web_tone_set_rate(44100);
 
 #ifdef USE_LINEAR_RESAMPLER
 	// opl_resamp_phase starts at 0; no explicit init needed.

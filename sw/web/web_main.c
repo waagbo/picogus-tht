@@ -640,6 +640,7 @@ void web_task(void) {
     pause_start_us = now;
     hook_us = 0;
     web_step(now);
+    web_selftest_task(now);
     in_web_task = false;
 
     // Timing statistics: the longest the audio went unserved, and how much of
