@@ -166,8 +166,18 @@ bool test_pin_read(unsigned gpio) {
     for (int k = 0; k < 2; ++k) if (sim_pulled[net[k]]) return sim_pulled[net[k]] == 2;
     return sim_pin[gpio].level;
 }
+// What looking at the ISA pins gives: here a card in a PC that is running. The
+// address lines 0-9 (GPIO 6-15) move; the strobes (4, 5) and DACK (19) are high,
+// the strobes with pulses in the past; TC (20) is low. The firmware drives ADS
+// (27), IRQ (21) and IOCHRDY (26) low, and DRQ (22) not at all.
+#define SIM_ADDR (0x3ffu << 6)
+#define SIM_HIGH (1u << 4 | 1u << 5 | 1u << 19)
+static web_pin_look_t sim_look;
+void test_pins_look(web_pin_look_t *l) { *l = sim_look; }
 static void sim_pins_reset(void) {
     memset(sim_held, 0, sizeof(sim_held)); memset(sim_pulled, 0, sizeof(sim_pulled)); memset(sim_joined, 0, sizeof(sim_joined));
+    sim_look = (web_pin_look_t){.and_up = SIM_HIGH, .and_down = SIM_HIGH, .or_up = SIM_HIGH | SIM_ADDR, .or_down = SIM_HIGH | SIM_ADDR,
+        .changed = SIM_ADDR | 1u << 4 | 1u << 5, .driven = {{96, 0}, {96, 0}, {0, 0}, {96, 0}}};
 }
 
 // ---- test client -----------------------------------------------------------------
@@ -572,13 +582,21 @@ static void test_selftest(void) {
     // pin check: the three pins to the DAC, each alone and against each other
     sim_pins_reset();
     st = form("/api/test/pins", "", out, sizeof(out));
-    CHECK(st == 200 && !strcmp(out, "{\"pins\":[{\"gpio\":16,\"name\":\"DAC data (DIN)\",\"f\":0,\"to\":-1},"
-        "{\"gpio\":17,\"name\":\"DAC bit clock (BCK)\",\"f\":0,\"to\":-1},"
-        "{\"gpio\":18,\"name\":\"DAC word clock (LRCK)\",\"f\":0,\"to\":-1}]}"), "pin check, a good card -> %d %s", st, out);
+    CHECK(st == 200 && out == strstr(out, "{\"pins\":[{\"gpio\":16,\"name\":\"DAC data (DIN)\",\"f\":0},"
+        "{\"gpio\":17,\"name\":\"DAC bit clock (BCK)\",\"f\":0},"
+        "{\"gpio\":18,\"name\":\"DAC word clock (LRCK)\",\"f\":0},"
+        "{\"gpio\":6,\"name\":\"ISA address 0\",\"f\":32,\"s\":7},"), "pin check, a good card -> %d %s", st, out);
+    CHECK(strstr(out, "{\"gpio\":15,\"name\":\"ISA address 9\",\"f\":32,\"s\":7},{\"gpio\":4,\"name\":\"ISA write (IOW)\",\"f\":32,\"s\":6},")
+        && strstr(out, "{\"gpio\":19,\"name\":\"DMA acknowledge (DACK)\",\"f\":32,\"s\":2},{\"gpio\":20,\"name\":\"DMA terminal count (TC)\",\"f\":32,\"s\":1},"
+            "{\"gpio\":27,\"name\":\"Address/data switch\",\"f\":16,\"s\":1},{\"gpio\":21,\"name\":\"Interrupt (IRQ)\",\"f\":16,\"s\":1},"
+            "{\"gpio\":22,\"name\":\"DMA request (DRQ)\",\"f\":16},{\"gpio\":26,\"name\":\"Bus wait (IOCHRDY)\",\"f\":16,\"s\":1}]}"),
+        "pin check, the ISA pins of a good card in a running PC -> %s", out);
+    // the names of the chip pins, which the PicoGUS v2.1 adds, fit as well
+    CHECK(strlen(out) + 21 * 24 + 3 * 80 < WEB_SCRATCH_SIZE, "the answer of a v2.1 card fits: %zu here", strlen(out));
     for (int g = 16; g <= 18; ++g) CHECK(!sim_pin[g].driven, "GPIO %d is let go after the check", g);
     web_selftest_pin_t pins[WEB_SELFTEST_MAX_PINS];
     sim_held[17] = 1;       // BCK bridged to the grounded pin beside it
-    CHECK(web_selftest_pins(pins, WEB_SELFTEST_MAX_PINS) == 3, "three pins");
+    CHECK(web_selftest_pins(pins, WEB_SELFTEST_MAX_PINS) == 21, "3 pins to the DAC, 14 ISA inputs, 4 ISA outputs");
     CHECK(pins[1].flags == (WEB_PIN_NOT_HIGH | WEB_PIN_HELD_LOW) && pins[1].bridge < 0 && !pins[0].flags && !pins[2].flags
         && pins[0].bridge < 0 && pins[2].bridge < 0, "a pin held at ground: flags %d %d %d", pins[0].flags, pins[1].flags, pins[2].flags);
     sim_pins_reset();
@@ -596,6 +614,27 @@ static void test_selftest(void) {
     CHECK(pins[0].flags == WEB_PIN_HELD_LOW && pins[0].bridge < 0 && pins[1].bridge < 0, "a pulled net is not a fault: flags %d", pins[0].flags);
     sim_pins_reset();
     CHECK(web_selftest_pins(pins, 2) == 2, "no more pins than there is room for");
+    // the ISA side: pins[3..12] address 0-9, 13 IOW, 14 IOR, 15 DACK, 16 TC; 17 ADS, 18 IRQ, 19 DRQ, 20 IOCHRDY
+    sim_look.and_up |= 1u << 14; sim_look.or_down &= ~(1u << 14);     // address 8 follows its pull resistors: an open joint
+    sim_look.changed &= ~(1u << 9);                                    // address 3 changed during the look only
+    sim_look.and_up |= 1u << 10; sim_look.and_down |= 1u << 10; sim_look.changed &= ~(1u << 10);   // address 4 stays high
+    web_selftest_pins(pins, WEB_SELFTEST_MAX_PINS);
+    CHECK(pins[11].gpio == 14 && pins[11].flags == (WEB_PIN_INPUT | WEB_PIN_FLOATS), "an input that nothing drives: flags %d", pins[11].flags);
+    CHECK(pins[6].flags == WEB_PIN_INPUT && pins[6].seen == 7, "an input that changes while it is looked at: seen %d", pins[6].seen);
+    CHECK(pins[7].flags == WEB_PIN_INPUT && pins[7].seen == WEB_PIN_SEEN_HIGH, "an input that stays high is no fault: seen %d", pins[7].seen);
+    for (int i = 3; i < 17; ++i) CHECK(i == 11 || pins[i].flags == WEB_PIN_INPUT, "pin %d is not said to float", i);
+    sim_pins_reset();
+    sim_look.wrong[1][0] = 96;          // IRQ is driven low and reads high every time
+    sim_look.wrong[0][0] = 3;           // ADS: a sample caught an edge
+    sim_look.driven[3][1] = 8; sim_look.wrong[3][1] = 8;    // IOCHRDY: too few samples of its high level to tell
+    sim_look.driven[2][1] = 96;         // DRQ drives high
+    web_selftest_pins(pins, WEB_SELFTEST_MAX_PINS);
+    CHECK(pins[18].gpio == 21 && pins[18].flags == (WEB_PIN_WATCHED | WEB_PIN_NOT_LOW) && pins[18].seen == WEB_PIN_SEEN_LOW,
+        "an output that is held high: flags %d", pins[18].flags);
+    CHECK(pins[17].flags == WEB_PIN_WATCHED && pins[20].flags == WEB_PIN_WATCHED && pins[20].seen == 3,
+        "an edge or a few samples are no fault: flags %d %d", pins[17].flags, pins[20].flags);
+    CHECK(pins[19].flags == WEB_PIN_WATCHED && pins[19].seen == WEB_PIN_SEEN_HIGH, "an output that drives high: seen %d", pins[19].seen);
+    sim_pins_reset();
 
     // MIDI test notes: timed by the card, on the channel asked for, drums on channel 10
     CHECK(form("/api/test/midi", "ch=17", out, sizeof(out)) == 400, "no such MIDI channel");

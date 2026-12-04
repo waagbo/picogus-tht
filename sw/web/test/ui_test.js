@@ -214,7 +214,9 @@ async function run(browser) {
   await settle(page);
   let pins = (await page.locator('.win:not([hidden])').allTextContents()).join('|');
   check(await title(page) === 'Pin Check' && (await last(page)).path === '/api/test/pins'
-        && pins.includes('GPIO 16  DAC data (DIN)           OK') && pins.includes('GPIO 28  MIDI out') && pins.includes('No pin is held'),
+        && pins.includes('GPIO 16    DAC data (DIN)           U10 pin 14    OK') && pins.includes('GPIO 28    MIDI out                 U4 pin 12     OK, drives high')
+        && pins.includes('GPIO 6-15  ISA address 0-9          U1, U2, U7    OK, all change') && pins.includes('DMA request (DRQ)        U7 pin 17     Not driven now')
+        && pins.includes('No pin is held') && !pins.includes('Nothing moves'),
         'pin check of a good card: ' + pins);
   await shot(page, 'pincheck');
   await keys(page, 'Enter');
@@ -222,8 +224,9 @@ async function run(browser) {
   await keys(page, 'p');
   await settle(page);
   pins = (await page.locator('.win:not([hidden])').allTextContents()).join('|');
-  check(pins.includes('GPIO 17  DAC bit clock (BCK)      Held at ground') && pins.includes('Wavetable volume data    Joined to GPIO 25')
-        && pins.includes('3 pins need a look'), 'pin check with faults: ' + pins);
+  check(pins.includes('GPIO 17    DAC bit clock (BCK)      U10 pin 13    Held at ground') && pins.includes('GPIO  6    ISA address 0            U1 pin 4      OK, changes') && pins.includes('Wavetable volume data    U13 pin 4     Joined to GPIO 25')
+        && pins.includes('ISA address 8            U7 pin 14     Not connected') && pins.includes('Interrupt (IRQ)          U7 pin 15     Stuck high')
+        && pins.includes('ISA address 4            U2 pin 4      High, no change') && pins.includes('5 pins need a look'), 'pin check with faults: ' + pins);
   await shot(page, 'pincheck-faults');
   await keys(page, 'Escape');
   await keys(page, 'Escape');

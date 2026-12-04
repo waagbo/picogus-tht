@@ -155,18 +155,36 @@ void web_selftest_task(uint32_t now_us);
 #define WEB_PIN_NOT_LOW   2     // driven low, it reads high: held at the supply
 #define WEB_PIN_HELD_LOW  4     // let go with a pull-up, it reads low
 #define WEB_PIN_HELD_HIGH 8     // let go with a pull-down, it reads high
-#define WEB_PIN_WATCHED   16    // only looked at, not driven by the check
+#define WEB_PIN_WATCHED   16    // an output of this firmware that is only looked at
+#define WEB_PIN_INPUT     32    // an input, driven by a chip of the card or by the PC: only looked at
+#define WEB_PIN_FLOATS    64    // ... that nothing drives: it follows its own pull resistor both ways
+#define WEB_PIN_SEEN_LOW     1  // seen: an input was at this level, a watched output drove it
+#define WEB_PIN_SEEN_HIGH    2
+#define WEB_PIN_SEEN_CHANGE  4  // an input changed since the check before, or since power-on
 typedef struct {
     uint8_t gpio;
     uint8_t flags;          // WEB_PIN_*
     int8_t bridge;          // GPIO of a pin it is joined to, -1 if none
+    uint8_t seen;           // WEB_PIN_SEEN_*
     const char *name;
+    const char *at;         // the chip pin it goes to, where the board is known; or NULL
 } web_selftest_pin_t;
-#define WEB_SELFTEST_MAX_PINS 12
-// Check the pins that go to the audio chips of the card (see web_selftest.c).
-// The audio output is disturbed for about a millisecond. Returns the number of
-// pins.
+#define WEB_SELFTEST_MAX_PINS 32
+// Check the pins of the card (see web_selftest.c): the ones to the audio chips
+// are driven and read back, the ones of the ISA bus are only looked at. The
+// audio output is disturbed for about a millisecond, and the core the check
+// runs on is busy for about six. Returns the number of pins.
 uint32_t web_selftest_pins(web_selftest_pin_t *out, uint32_t max);
+
+// What looking at the ISA pins collected: bit n is GPIO n
+#define WEB_PIN_WATCH_MAX 8
+typedef struct {
+    uint32_t and_up, or_up;         // inputs with their pull-ups on: 1 in every sample, 1 in a sample
+    uint32_t and_down, or_down;     // and with their pull-downs on
+    uint32_t changed;               // inputs with an edge since the check before
+    uint16_t driven[WEB_PIN_WATCH_MAX][2];  // outputs: samples in which the pin was driven low, high
+    uint16_t wrong[WEB_PIN_WATCH_MAX][2];   // ... and read the other level
+} web_pin_look_t;
 // Whether the check clocked the wavetable volume chip, which then needs its
 // volume sent again
 bool web_selftest_pins_wavetable(void);

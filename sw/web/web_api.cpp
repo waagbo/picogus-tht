@@ -494,8 +494,10 @@ void h_test_pins(http_conn_t *c) {
         j.open(nullptr, '{');
         j.kv("gpio", pins[i].gpio);
         j.kvs("name", pins[i].name);
+        if (pins[i].at) j.kvs("at", pins[i].at);
         j.kv("f", pins[i].flags);
-        j.kv("to", pins[i].bridge);
+        if (pins[i].seen) j.kv("s", pins[i].seen);
+        if (pins[i].bridge >= 0) j.kv("to", pins[i].bridge);
         j.close('}');
     }
     j.close(']');

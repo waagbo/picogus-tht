@@ -867,7 +867,7 @@ function selfTest() {
     has("mpu") && notes("&MIDI Notes", 1, "Notes on channel 1, drums on channel 10."),
     has("mpu") && notes("MIDI Notes for M&T-32", 2, "Notes on channel 2, drums on channel 10."),
     "-",
-    {label: "&Pin Check", desc: "Look for shorted pins at the audio chips.", run: pinCheck},
+    {label: "&Pin Check", desc: "Look for shorted and open pins at the chips.", run: pinCheck},
   ].filter(Boolean), {closed: () => clearInterval(timer)});
   v.wins.push(win("Test Status", "single", 62, lines));
   v.paint = () => {
@@ -896,25 +896,46 @@ function selfTest() {
   ask();
 }
 
-// What the card found on a pin (f: 1 not high, 2 not low, 4 held low, 8 held high, 16 only looked at)
+// What the card found on a pin. f: 1 not high, 2 not low, 4 held low, 8 held
+// high, 16 an output that is only looked at, 32 an input that is only looked
+// at, 64 nothing drives that input. s: 1 low and 2 high seen, 4 it changed.
 function pinResult(p) {
+  if (p.f & 32) {
+    return p.f & 64 ? "Not connected" : p.s & 4 ? "OK, changes" : p.s & 2 ? "High, no change" : "Low, no change";
+  }
   if (p.f & 1) return p.f & 16 ? "Stuck low" : "Held at ground";
   if (p.f & 2) return p.f & 16 ? "Stuck high" : "Held at 3.3 V";
+  if (p.f & 16) return ["Not driven now", "OK, drives low", "OK, drives high", "OK, drives both"][p.s & 3];
   if (p.to >= 0) return "Joined to GPIO " + p.to;
   return p.f & 4 ? "OK, pulled low" : p.f & 8 ? "OK, pulled high" : "OK";
 }
-const pinBad = p => (p.f & 3) || p.to >= 0;
+const pinBad = p => (p.f & 67) || p.to >= 0;
 async function pinCheck() {
   const j = await call("/api/test/pins");
   if (!j) return;
   if (!j.pins.length) { await infoBox("Pin Check", "This card has no pins to check."); return; }
   const bad = j.pins.filter(pinBad).length;
+  const at = j.pins.some(p => p.at) ? 14 : 0;
+  const line = (gpio, name, chip, result) => pre(("GPIO " + String(gpio).padStart(2)).padEnd(11) + name.padEnd(25) + chip.padEnd(at) + result);
+  const part = (title, pins, rows) => pins.length ? [pre(title), rows || pins.map(p => line(p.gpio, p.name, p.at || "", pinResult(p)))] : [];
+  const inputs = j.pins.filter(p => p.f & 32);
+  // the address lines of a PC that is running all change: one row for them, to keep the window short
+  const addr = inputs.filter(p => p.name.startsWith("ISA address"));
+  const rest = inputs.filter(p => !addr.includes(p)).map(p => line(p.gpio, p.name, p.at || "", pinResult(p)));
+  const rows = addr.length > 1 && addr.every(p => pinResult(p) === "OK, changes")
+    ? [line(addr[0].gpio + "-" + addr[addr.length - 1].gpio, "ISA address 0-" + (addr.length - 1),
+            at ? [...new Set(addr.map(p => p.at.split(" ")[0]))].join(", ") : "", "OK, all change"), rest] : null;
   const v = dialog("Pin Check", [
-    j.pins.map(p => pre(("GPIO " + p.gpio).padEnd(9) + p.name.padEnd(25) + pinResult(p))), pre(" "),
-    pre(bad ? bad + (bad > 1 ? " pins need" : " pin needs") + " a look: check for solder bridges."
-            : "No pin is held at a level or joined to another."),
-    pre("An open solder joint does not show in this check.")],
-    [button("&OK", () => close(v), true)], {modal: true, cols: 58, variant: bad ? "error" : undefined,
+    part("Driven and read back:", j.pins.filter(p => !(p.f & 48))),
+    part("From the PC, through the bus chips (looked at):", inputs, rows),
+    part("To the PC and the other chips (looked at):", j.pins.filter(p => p.f & 16)),
+    pre(" "),
+    pre(bad ? bad + (bad > 1 ? " pins need" : " pin needs") + " a look: check the solder joints."
+            : "No pin is held, joined to another or left unconnected."),
+    inputs.length && !inputs.some(p => p.s & 4) ? pre("Nothing moves on the ISA bus: is the PC switched on?") : [],
+    pre("The pins that are driven show bridges, not open joints."),
+    pre("\"No change\" is no fault: the PC has not used that line.")].flat(3),
+    [button("&OK", () => close(v), true)], {modal: true, cols: at ? 70 : 60, variant: bad ? "error" : undefined,
      keys: [["Enter", "OK"], ["Esc", "Close"]]});
   show(v);
   focus(v.wins[0].querySelector(".dos-button--default"));
