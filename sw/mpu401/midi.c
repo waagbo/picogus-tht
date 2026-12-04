@@ -321,7 +321,8 @@ void MIDI_ClearBuffer(void) {
 /* PicoGUS web UI: MIDI messages injected from the web server (core 1).
    Every queued message is complete (checked by the web server). A message is
    only started from the core 1 main loop, between complete messages of the
-   host's MIDI stream (host_msg above), and while the MPU-401 is in UART mode.
+   host's MIDI stream (host_msg above), and not while a program plays through
+   the MPU-401 in intelligent mode.
 
    send_midi_bytes() runs in the core 1 main loop of every mode. Should it ever
    be called from core 0 or an interrupt again, as MPU-401 intelligent mode
@@ -329,7 +330,7 @@ void MIDI_ClearBuffer(void) {
    message is being sent, it drops the rest of it instead.
    All injection state is guarded by midi_crit, which covers both cores. */
 #include "hardware/sync.h"
-bool MPU401_IsIntelligent(void);
+bool MPU401_IntelligentInUse(void);
 
 #define INJECTBUF      1024
 #define INJECTBUF_BITS 1023
@@ -362,9 +363,9 @@ bool MIDI_Inject(const uint8_t *msg, uint32_t len) {
     return true;
 }
 
-// Whether MIDI from the web UI is on hold (MPU-401 intelligent mode)
+// Whether MIDI from the web UI is on hold (a program uses MPU-401 intelligent mode)
 bool MIDI_InjectHeld(void) {
-    return MPU401_IsIntelligent();
+    return MPU401_IntelligentInUse();
 }
 
 // Only the core 1 main loop sends injected data; anything else (core 0 or an
@@ -407,7 +408,7 @@ static bool send_inject_byte(void) {
             if ((time_us_32() - host_msg.time) < HOST_MSG_TIMEOUT_US) return false;
             host_msg.open = false;  // abandoned by the host
         }
-        if (MPU401_IsIntelligent()) return false;
+        if (MPU401_IntelligentInUse()) return false;
         if (midi.sysex.start && (time_us_32() - midi.sysex.start) < midi.sysex.delay) return false;
         if (inject.delay && (time_us_32() - inject.delay_start) < inject.delay) return false;
         inject.delay = 0;

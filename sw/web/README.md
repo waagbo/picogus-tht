@@ -16,7 +16,8 @@ card emulation. Open the card's address in a browser to:
 * upload files: a SysEx file (`.syx`) to send to MIDI out, or a firmware
   update (`.uf2`)
 * test the card without a DOS program: a test tone on the left and the right
-  channel, and test notes on the MIDI out (see [Self test](#self-test))
+  channel, test notes on the MIDI out, and a check for shorted pins at the
+  audio chips (see [Self test](#self-test))
 
 The page is a text-mode setup program, as sound cards came with: one 80x25
 screen in the 16 VGA colours, worked with the keyboard or the mouse (see
@@ -85,8 +86,8 @@ once with the keyboard only and once with the mouse only.
 
 ### Self test
 
-Self Test in the main menu checks the two outputs of the card by ear, with
-nothing running on the PC:
+Self Test in the main menu checks the two outputs of the card by ear, and the
+pins to its audio chips, with nothing running on the PC:
 
 * **Left Tone, Right Tone, Both Tones** play a sine for 2 seconds: 440 Hz on
   the left channel, 880 Hz on the right, so swapped channels are heard. The
@@ -98,9 +99,31 @@ nothing running on the PC:
   and four drums on channel 10, about 3.5 seconds: a wavetable board on the
   header and a synth on the external MIDI out both get them. **MIDI Notes for
   MT-32** plays the notes on channel 2, as an MT-32 does not listen on
-  channel 1. The notes are refused while a program uses the MPU-401 in
-  intelligent mode. They set the volume of their channel (controller 7) to
-  100.
+  channel 1. The notes are refused while a program plays through the MPU-401
+  in intelligent mode; an MPU-401 that is only in that mode, as it is from
+  power-on until a program asks for UART mode, takes them. They set the
+  volume of their channel (controller 7) to 100.
+* **Pin Check** looks for solder bridges at the pins that go from the
+  RP2040/RP2350 to the audio chips: the three I2S pins to the DAC and, on
+  the PicoGUS v2.1, the two pins to the wavetable volume chip (M62429). Each
+  pin is driven high and low and read back, alone and against the other pins
+  of its chip:
+
+  | Result | What the card saw |
+  |---|---|
+  | OK | the pin follows what is driven |
+  | Held at ground, Held at 3.3 V | driven the other way, the pin stays there: joined to a supply pin or to an output |
+  | Joined to GPIO n | the pin follows that pin both ways |
+  | OK, pulled low/high | let go, the pin moves to that level: something on the net pulls it, which is no fault by itself |
+
+  The MIDI output and, on firmware with the v2.1 boot ROM, its two select
+  pins are only looked at: `Stuck low` or `Stuck high` there means the pin is
+  not at the level the firmware drives.
+
+  **An open solder joint does not show**: the chips' inputs take no current,
+  so a pin with nothing on it looks like a good one. The check takes about a
+  millisecond, in which the audio output is disturbed; it goes through the
+  pads' output overrides, so the mode keeps running.
 
 The Test Status box shows what the card reports: the sample rate and the GPIOs
 of the I2S output, whether its pins and state machine are set up, how many
@@ -211,7 +234,9 @@ The ISA bus and the sound emulation always come first:
   * after a web message the program's running status is no longer what is on
     the wire, so the status byte of its next message is sent again;
   * SysEx is paced like the MPU-401's SysEx delay;
-  * while a program uses MPU-401 intelligent mode, they wait.
+  * while a program plays or sends a message of its own in MPU-401
+    intelligent mode, they wait. Intelligent mode alone, which the MPU-401 is
+    in from power-on, does not hold them up.
 
   SysEx messages from files may be up to 512 bytes.
 
@@ -303,6 +328,7 @@ The web page uses this API; scripts can too. Forms are
 | `POST /api/upload/firmware` | body: a `.uf2` file |
 | `GET /api/test` | state of the self test: audio output, test tone, test notes |
 | `POST /api/test/tone` | `ch=1` left, `2` right, `3` both, `0` stop; `ms=` how long, up to 10000 (2000 if left out) |
+| `POST /api/test/pins` | run the pin check: `{"pins":[{"gpio","name","f","to"}]}`, `f` bits 1 not high, 2 not low, 4 held low, 8 held high when let go, 16 only looked at; `to` the GPIO it is joined to or -1 |
 | `POST /api/test/midi` | `ch=1..16`: play the test notes on that MIDI channel (1 if left out), drums on channel 10 |
 | `GET /api/cd` | list CD images on the USB drive (answers `{"busy":true}` until the list is ready) |
 | `POST /api/cd/load` | `index=n` from the list, 0 to eject |
@@ -333,7 +359,7 @@ and that there is never more than one bar.
 | `web_http.c` | HTTP server on the lwIP raw API |
 | `web_api.cpp` | API handlers |
 | `web_upload.c` | firmware and SysEx uploads, MIDI message checks |
-| `web_selftest.c` | self test: the test tone and the MIDI test notes |
+| `web_selftest.c` | self test: the test tone, the MIDI test notes and the pin check |
 | `web_assets.c` | the files of the web page, read from their pack in flash |
 | `www/index.html`, `www/app.js`, `www/app.css` | the web page |
 | `www/textmode/` | the Textmode design system: colours, components, font |

@@ -43,6 +43,11 @@ state = {
 }
 if "cd" in FEATURES:
     state["cd"] = {"index": 2, "image": "TOMBRAID.CUE", "status": 0, "error": ""}
+# the pin check: a good card the first time, a solder bridge to ground after that
+PINS = [{"gpio": 16, "name": "DAC data (DIN)", "f": 0, "to": -1}, {"gpio": 17, "name": "DAC bit clock (BCK)", "f": 0, "to": -1},
+        {"gpio": 18, "name": "DAC word clock (LRCK)", "f": 0, "to": -1}, {"gpio": 24, "name": "Wavetable volume data", "f": 0, "to": -1},
+        {"gpio": 25, "name": "Wavetable volume clock", "f": 0, "to": -1}, {"gpio": 28, "name": "MIDI out", "f": 16, "to": -1}]
+pin_checks = [0]
 IMAGES = ["DOOM2.ISO", "TOMBRAID.CUE", "<b>WC3 & co</b>.CUE"] + [f"GAME{i:02}.ISO" for i in range(1, 22)]
 log = []
 cd_polls = [0]
@@ -141,6 +146,14 @@ class Handler(BaseHTTPRequestHandler):
             test.update(tone=ch, tone_end=time.monotonic() + (ms / 1000 if ch else 0))
             test["tone_sent"] += 44100 * ms // 1000 if ch else 0
             return self.send(200, test_state())
+        if path == "/api/test/pins":
+            pin_checks[0] += 1
+            if pin_checks[0] == 1:
+                return self.send(200, {"pins": PINS})
+            bad = [dict(p) for p in PINS]
+            bad[1]["f"] = 5
+            bad[3]["to"], bad[4]["to"] = 25, 24
+            return self.send(200, {"pins": bad})
         if path == "/api/test/midi":
             ch = int(form.get("ch", 1))
             if not 1 <= ch <= 16:

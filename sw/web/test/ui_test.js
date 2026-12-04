@@ -209,6 +209,23 @@ async function run(browser) {
   check((await last(page)).form.ch === '0' && (await testBox()).includes('Tone   Off, 88200 samples'), 'stop: ' + await testBox());
   await page.waitForTimeout(1200);
   check((await testBox()).includes('MIDI   Idle, 77 bytes'), 'the box follows the card: ' + await testBox());
+  // pin check: a good card, then one with a pin at ground and two pins joined
+  await keys(page, 'p');
+  await settle(page);
+  let pins = (await page.locator('.win:not([hidden])').allTextContents()).join('|');
+  check(await title(page) === 'Pin Check' && (await last(page)).path === '/api/test/pins'
+        && pins.includes('GPIO 16  DAC data (DIN)           OK') && pins.includes('GPIO 28  MIDI out') && pins.includes('No pin is held'),
+        'pin check of a good card: ' + pins);
+  await shot(page, 'pincheck');
+  await keys(page, 'Enter');
+  check(await title(page) === 'Self Test', 'Enter closes the pin check: ' + await title(page));
+  await keys(page, 'p');
+  await settle(page);
+  pins = (await page.locator('.win:not([hidden])').allTextContents()).join('|');
+  check(pins.includes('GPIO 17  DAC bit clock (BCK)      Held at ground') && pins.includes('Wavetable volume data    Joined to GPIO 25')
+        && pins.includes('3 pins need a look'), 'pin check with faults: ' + pins);
+  await shot(page, 'pincheck-faults');
+  await keys(page, 'Escape');
   await keys(page, 'Escape');
   check(await title(page) === 'Main Menu', 'Esc leaves Self Test');
 

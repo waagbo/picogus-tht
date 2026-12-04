@@ -700,9 +700,13 @@ __force_inline static void UpdateConductor(void) {
 }
 
 #ifdef WEBSERVER
-/* For MIDI from the web UI, which waits while intelligent mode is in use */
-bool MPU401_IsIntelligent(void) {
-    return mpu.mode == M_INTELLIGENT;
+/* For MIDI from the web UI, which waits while intelligent mode is in use: a
+ * program is playing, or sending a message of its own. Intelligent mode alone
+ * says nothing, as the MPU-401 is in it from power-on until a program asks for
+ * UART mode. */
+bool MPU401_IntelligentInUse(void) {
+    return mpu.mode == M_INTELLIGENT
+        && (mpu.state.playing || mpu.state.wsd || mpu.state.wsm || MPU401_OutputDeferred());
 }
 #endif
 

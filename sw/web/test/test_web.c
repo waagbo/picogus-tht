@@ -145,6 +145,31 @@ static void midi_drain(uint32_t n) {
     midi_queued -= n;
 }
 
+// The pins of the pin check: what the firmware does to each, and faults of the
+// card. A net held from outside wins over a driven pin, a driven pin over an
+// outside pull resistor, and that over the pin's own pull resistor.
+#define SIM_PINS 32
+static struct {
+    bool driven, level;     // by the firmware: driven to level, or let go with a pull to level
+} sim_pin[SIM_PINS];
+static int8_t sim_held[SIM_PINS];       // 0 free, 1 held low, 2 held high
+static int8_t sim_pulled[SIM_PINS];     // 0 none, 1 pull-down, 2 pull-up on the card
+static int8_t sim_joined[SIM_PINS];     // the other pin of a solder bridge + 1
+static uint32_t sim_pin_ops;
+
+void test_pin_drive(unsigned gpio, bool high) { sim_pin[gpio].driven = true; sim_pin[gpio].level = high; ++sim_pin_ops; }
+void test_pin_release(unsigned gpio, bool high) { sim_pin[gpio].driven = false; sim_pin[gpio].level = high; ++sim_pin_ops; }
+bool test_pin_read(unsigned gpio) {
+    unsigned net[2] = {gpio, sim_joined[gpio] ? (unsigned)sim_joined[gpio] - 1 : gpio};
+    for (int k = 0; k < 2; ++k) if (sim_held[net[k]]) return sim_held[net[k]] == 2;
+    for (int k = 0; k < 2; ++k) if (sim_pin[net[k]].driven) return sim_pin[net[k]].level;
+    for (int k = 0; k < 2; ++k) if (sim_pulled[net[k]]) return sim_pulled[net[k]] == 2;
+    return sim_pin[gpio].level;
+}
+static void sim_pins_reset(void) {
+    memset(sim_held, 0, sizeof(sim_held)); memset(sim_pulled, 0, sizeof(sim_pulled)); memset(sim_joined, 0, sizeof(sim_joined));
+}
+
 // ---- test client -----------------------------------------------------------------
 
 typedef struct {
@@ -543,6 +568,34 @@ static void test_selftest(void) {
     CHECK(r.samples <= 52, "a stopped tone ends within one period: %u samples", r.samples);
     CHECK(form("/api/test/tone", "ch=0", out, sizeof(out)) == 200 && !web_tone_left, "stopping without a tone does nothing");
     web_tone_set_rate(44100);
+
+    // pin check: the three pins to the DAC, each alone and against each other
+    sim_pins_reset();
+    st = form("/api/test/pins", "", out, sizeof(out));
+    CHECK(st == 200 && !strcmp(out, "{\"pins\":[{\"gpio\":16,\"name\":\"DAC data (DIN)\",\"f\":0,\"to\":-1},"
+        "{\"gpio\":17,\"name\":\"DAC bit clock (BCK)\",\"f\":0,\"to\":-1},"
+        "{\"gpio\":18,\"name\":\"DAC word clock (LRCK)\",\"f\":0,\"to\":-1}]}"), "pin check, a good card -> %d %s", st, out);
+    for (int g = 16; g <= 18; ++g) CHECK(!sim_pin[g].driven, "GPIO %d is let go after the check", g);
+    web_selftest_pin_t pins[WEB_SELFTEST_MAX_PINS];
+    sim_held[17] = 1;       // BCK bridged to the grounded pin beside it
+    CHECK(web_selftest_pins(pins, WEB_SELFTEST_MAX_PINS) == 3, "three pins");
+    CHECK(pins[1].flags == (WEB_PIN_NOT_HIGH | WEB_PIN_HELD_LOW) && pins[1].bridge < 0 && !pins[0].flags && !pins[2].flags
+        && pins[0].bridge < 0 && pins[2].bridge < 0, "a pin held at ground: flags %d %d %d", pins[0].flags, pins[1].flags, pins[2].flags);
+    sim_pins_reset();
+    sim_held[18] = 2;       // LRCK bridged to a pin at 3.3 V
+    web_selftest_pins(pins, WEB_SELFTEST_MAX_PINS);
+    CHECK(pins[2].flags == (WEB_PIN_NOT_LOW | WEB_PIN_HELD_HIGH) && !pins[0].flags && !pins[1].flags, "a pin held at the supply: flags %d", pins[2].flags);
+    sim_pins_reset();
+    sim_joined[16] = 17 + 1; sim_joined[17] = 16 + 1;     // DIN and BCK bridged
+    web_selftest_pins(pins, WEB_SELFTEST_MAX_PINS);
+    CHECK(pins[0].bridge == 17 && pins[1].bridge == 16 && pins[2].bridge < 0 && !pins[0].flags && !pins[1].flags && !pins[2].flags,
+        "two pins joined: %d %d %d", pins[0].bridge, pins[1].bridge, pins[2].bridge);
+    sim_pins_reset();
+    sim_pulled[16] = 1;     // a pull-down on the net: it drives, and is no bridge
+    web_selftest_pins(pins, WEB_SELFTEST_MAX_PINS);
+    CHECK(pins[0].flags == WEB_PIN_HELD_LOW && pins[0].bridge < 0 && pins[1].bridge < 0, "a pulled net is not a fault: flags %d", pins[0].flags);
+    sim_pins_reset();
+    CHECK(web_selftest_pins(pins, 2) == 2, "no more pins than there is room for");
 
     // MIDI test notes: timed by the card, on the channel asked for, drums on channel 10
     CHECK(form("/api/test/midi", "ch=17", out, sizeof(out)) == 400, "no such MIDI channel");
