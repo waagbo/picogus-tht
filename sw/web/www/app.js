@@ -542,7 +542,7 @@ function mainMenu() {
     {label: "&WiFi Network", run: wifi, desc: "Join another wireless network."},
     {label: "&Firmware Update", run: firmware, desc: "Install new firmware from a file."},
     {label: "Card I&nformation", run: information, desc: "Show the state of the card."},
-    {label: "Self &Test", sub: 1, run: selfTest, desc: "Play a test tone and MIDI test notes."},
+    {label: "Self &Test", sub: 1, run: selfTest, desc: "Test tone, MIDI test notes and a pin check."},
     {label: "&Display", run: display, desc: "Choose the colours of this screen."},
     "-",
     {label: "S&ave Settings", run: saveSettings, desc: "Keep the settings after a restart."},
@@ -698,7 +698,7 @@ function cdImage() {
 
 function sendMidi(bytes, what) {
   const hx = typeof bytes === "string" ? bytes : bytes.map(b => b.toString(16).padStart(2, "0")).join("");
-  return call("/api/midi", {hex: hx}).then(j => { if (j) say(st && st.midiHeld ? "Waits: MPU-401 intelligent mode." : what || "Sent."); return j; });
+  return call("/api/midi", {hex: hx}).then(j => { if (j) say(st && st.midiHeld ? "Waits: a program is playing MIDI." : what || "Sent."); return j; });
 }
 // one entry: ask for a value, then run with it
 function ask(title, label, value, cols, check, run, attrs) {
@@ -866,6 +866,8 @@ function selfTest() {
     has("mpu") && "-",
     has("mpu") && notes("&MIDI Notes", 1, "Notes on channel 1, drums on channel 10."),
     has("mpu") && notes("MIDI Notes for M&T-32", 2, "Notes on channel 2, drums on channel 10."),
+    "-",
+    {label: "&Pin Check", desc: "Look for shorted pins at the audio chips.", run: pinCheck},
   ].filter(Boolean), {closed: () => clearInterval(timer)});
   v.wins.push(win("Test Status", "single", 62, lines));
   v.paint = () => {
@@ -879,7 +881,7 @@ function selfTest() {
           + a.clock + "-" + (a.clock + 1) + " clocks"));
       if (a.rate) out.push("Tone   " + (n.ch ? ["", "Left", "Right", "Left and right"][n.ch] + ", " + (n.ms / 1000).toFixed(1) + " s to go"
         : "Off, " + n.sent + " samples sent to the DAC"));
-      if (m) out.push("MIDI   " + (m.busy ? "Playing on channel " + m.ch : m.held ? "On hold: MPU-401 intelligent mode"
+      if (m) out.push("MIDI   " + (m.busy ? "Playing on channel " + m.ch : m.held ? "On hold: a program is playing MIDI"
         : "Idle, " + m.sent + " bytes sent to the MIDI port"));
     }
     lines.replaceChildren(...out.map(x => pre(x.slice(0, 58))));
@@ -892,6 +894,30 @@ function selfTest() {
   };
   timer = setInterval(ask, 500);
   ask();
+}
+
+// What the card found on a pin (f: 1 not high, 2 not low, 4 held low, 8 held high, 16 only looked at)
+function pinResult(p) {
+  if (p.f & 1) return p.f & 16 ? "Stuck low" : "Held at ground";
+  if (p.f & 2) return p.f & 16 ? "Stuck high" : "Held at 3.3 V";
+  if (p.to >= 0) return "Joined to GPIO " + p.to;
+  return p.f & 4 ? "OK, pulled low" : p.f & 8 ? "OK, pulled high" : "OK";
+}
+const pinBad = p => (p.f & 3) || p.to >= 0;
+async function pinCheck() {
+  const j = await call("/api/test/pins");
+  if (!j) return;
+  if (!j.pins.length) { await infoBox("Pin Check", "This card has no pins to check."); return; }
+  const bad = j.pins.filter(pinBad).length;
+  const v = dialog("Pin Check", [
+    j.pins.map(p => pre(("GPIO " + p.gpio).padEnd(9) + p.name.padEnd(25) + pinResult(p))), pre(" "),
+    pre(bad ? bad + (bad > 1 ? " pins need" : " pin needs") + " a look: check for solder bridges."
+            : "No pin is held at a level or joined to another."),
+    pre("An open solder joint does not show in this check.")],
+    [button("&OK", () => close(v), true)], {modal: true, cols: 58, variant: bad ? "error" : undefined,
+     keys: [["Enter", "OK"], ["Esc", "Close"]]});
+  show(v);
+  focus(v.wins[0].querySelector(".dos-button--default"));
 }
 
 function display() {

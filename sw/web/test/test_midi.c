@@ -26,7 +26,7 @@ static unsigned core = 1, exception = 0;
 static bool intelligent;
 unsigned get_core_num(void) { return core; }
 unsigned __get_current_exception(void) { return exception; }
-bool MPU401_IsIntelligent(void) { return intelligent; }
+bool MPU401_IntelligentInUse(void) { return intelligent; }
 
 static void host(const uint8_t *b, size_t n) { for (size_t i = 0; i < n; ++i) MIDI_RawOutByte(b[i]); }
 // run the core 1 loop for ms milliseconds, at MIDI wire speed (~3 bytes/ms)

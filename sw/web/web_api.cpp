@@ -479,6 +479,30 @@ void h_test_tone(http_conn_t *c) {
     send_test(c);
 }
 
+void h_test_pins(http_conn_t *c) {
+    static web_selftest_pin_t pins[WEB_SELFTEST_MAX_PINS];
+    uint32_t n = web_selftest_pins(pins, WEB_SELFTEST_MAX_PINS);
+    if (web_selftest_pins_wavetable()) {
+        // the check clocked zeroes into the volume chip without latching them;
+        // send the volume again all the same
+        picogus_web_write(CMD_WTVOL, settings.Global.waveTableVolume);
+    }
+    Json j(web_scratch, WEB_SCRATCH_SIZE);
+    j.open(nullptr, '{');
+    j.open("pins", '[');
+    for (uint32_t i = 0; i < n; ++i) {
+        j.open(nullptr, '{');
+        j.kv("gpio", pins[i].gpio);
+        j.kvs("name", pins[i].name);
+        j.kv("f", pins[i].flags);
+        j.kv("to", pins[i].bridge);
+        j.close('}');
+    }
+    j.close(']');
+    j.close('}');
+    http_send_json(c, j.buf, j.len);
+}
+
 #ifdef SOUND_MPU
 void h_test_midi(http_conn_t *c) {
     // ch=<MIDI channel of the notes, 1-16; 1 if left out>
@@ -622,6 +646,7 @@ const web_route_t web_routes[] = {
     {"/api/wifi",       HTTP_POST, nullptr, nullptr, h_wifi, nullptr},
     {"/api/test",       HTTP_GET,  nullptr, nullptr, h_test, nullptr},
     {"/api/test/tone",  HTTP_POST, nullptr, nullptr, h_test_tone, nullptr},
+    {"/api/test/pins",  HTTP_POST, nullptr, nullptr, h_test_pins, nullptr},
 #ifdef SOUND_MPU
     {"/api/test/midi",  HTTP_POST, nullptr, nullptr, h_test_midi, nullptr},
 #endif

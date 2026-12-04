@@ -136,7 +136,7 @@ typedef struct {
     uint32_t tone_ms;       // time left of it
     uint32_t tone_sent;     // samples of test tone given to the I2S state machine, ever
     bool midi_busy;         // the test notes are playing
-    bool midi_held;         // MIDI from the web page is on hold (MPU-401 intelligent mode)
+    bool midi_held;         // MIDI from the web page is on hold (a program plays through the MPU-401)
     uint8_t midi_channel;   // channel of the test notes, 1-16
     uint32_t midi_sent;     // bytes of test notes given to the MIDI port, ever
 } web_selftest_info_t;
@@ -150,6 +150,26 @@ const char *web_selftest_tone(uint8_t channels, uint32_t ms);
 const char *web_selftest_midi(uint8_t channel);
 // Call often from web_task(): sends the test notes when they are due
 void web_selftest_task(uint32_t now_us);
+
+#define WEB_PIN_NOT_HIGH  1     // driven high, it reads low: held at ground
+#define WEB_PIN_NOT_LOW   2     // driven low, it reads high: held at the supply
+#define WEB_PIN_HELD_LOW  4     // let go with a pull-up, it reads low
+#define WEB_PIN_HELD_HIGH 8     // let go with a pull-down, it reads high
+#define WEB_PIN_WATCHED   16    // only looked at, not driven by the check
+typedef struct {
+    uint8_t gpio;
+    uint8_t flags;          // WEB_PIN_*
+    int8_t bridge;          // GPIO of a pin it is joined to, -1 if none
+    const char *name;
+} web_selftest_pin_t;
+#define WEB_SELFTEST_MAX_PINS 12
+// Check the pins that go to the audio chips of the card (see web_selftest.c).
+// The audio output is disturbed for about a millisecond. Returns the number of
+// pins.
+uint32_t web_selftest_pins(web_selftest_pin_t *out, uint32_t max);
+// Whether the check clocked the wavetable volume chip, which then needs its
+// volume sent again
+bool web_selftest_pins_wavetable(void);
 
 // ---- web_upload.c ----------------------------------------------------------
 
