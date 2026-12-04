@@ -573,7 +573,7 @@ the bracket edge as on v1.3.2, J6 over the bottom edge).
 * **TSSOP escape**: U1, U2 and U10 are routed through their 0.7 mm test pads, with vias in most test pads, so their
   pins reach both outer layers without fanning out past the toes.
 * **Changes to the user's placement**: R4 in series on RUN and the RUN button SW2 next to BOOTSEL SW1 (J10's 1×2
-  header is gone; see [Power](#power)); U9 lying down, tab down; the version (`v2.1.1` now) at (212.84, 40.58) with the copper logo
+  header is gone; see [Power](#power)); U9 lying down, tab down; the version (`v2.1.1` now) at (212.84, 40.39) with the copper logo
   (see below); H1/H2 without silkscreen; on the back, the title, copyright, licence, project URL and thanks in one
   framed group behind U1/U2. **C38 moved out from under the Waveblaster daughterboard** (its 5 × 11 mm can was
   taller than the daughterboard's 11 mm clearance) to (184.75, 77.0), between the mixer and RUN, still on the
@@ -597,6 +597,11 @@ the bracket edge as on v1.3.2, J6 over the bottom edge).
   0.9 mm, like `BOOTSEL`) and `BOOTSEL` moved sideways to clear D2; `USB-C FLASH` (1.0 mm) stands left of J6;
   `USB HOST` moved 1.7 mm right; `WIFI` is new. The references of H1, H2, J2 and J4 are hidden; those of J6 and F1
   are inside their own outlines.
+* **`THT` under the version on the front, added on 2026-12-04**, silkscreen only, asked for by polpo: the front
+  reads `v2.1.1` and below it, centred, `THT` (same Jost weight and size, baseline 1.75 mm lower). The version
+  moved up 0.19 mm for it, so that the middle of the gap between the two lines is level with the bottom edge of
+  the logo's S (y = 41.18). **Boards made from the files before that (commit 8a82406 and earlier, v2.1.0 among
+  them) have the version alone, with its baseline near the bottom of the logo.**
 * **The line between `IRQ` and `DMA` at J3 moved on 2026-12-04**, silkscreen only: it is between the IRQ 7 and the
   DMA 1 jumper positions, at x = 153.00. Before that it was one position to the left (x = 150.46), between IRQ 5
   and IRQ 7, so IRQ 7 looked like a DMA jumper. **Boards made from the files before that day (commit 6c1c585 and
@@ -610,7 +615,7 @@ the bracket edge as on v1.3.2, J6 over the bottom edge).
   reference is horizontal, left of the capacitor (2026-11-17; it stood on end before). On the back: R33/R34 on end
   below their resistors, R19/R20 below theirs.
 * **PicoGUS logo in copper, as on v1.3.2**: the eight solder-mask openings (the letters) with copper letters 0.15 mm
-  larger under them, and a rule area that keeps tracks and vias off them. The version, `v2.1.1`, stands right of it (Jost 1.2 mm).
+  larger under them, and a rule area that keeps tracks and vias off them. The version, `v2.1.1`, stands right of it (Jost 1.2 mm), with `THT` below it.
 * **Silkscreen labels** (Jost, embedded in the board file as on v1.3.2): `WAVEBLASTER`, `MIXER`, `DAC`, `WT VOL`,
   `MIDI OUT`, `LINE OUT`, `USB HOST`, `WIFI`, `USB-C FLASH`, `RUN`, `BOOTSEL`, `UART`, `SWD`, and `IRQ`/`DMA` over J3.
   On this branch, in KiCad's stroke font: `BOOT ROM` below the socket and, on the back, `U16` on its chip between
