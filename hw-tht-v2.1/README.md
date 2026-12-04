@@ -597,6 +597,10 @@ the bracket edge as on v1.3.2, J6 over the bottom edge).
   0.9 mm, like `BOOTSEL`) and `BOOTSEL` moved sideways to clear D2; `USB-C FLASH` (1.0 mm) stands left of J6;
   `USB HOST` moved 1.7 mm right; `WIFI` is new. The references of H1, H2, J2 and J4 are hidden; those of J6 and F1
   are inside their own outlines.
+* **The line between `IRQ` and `DMA` at J3 moved on 2026-12-04**, silkscreen only: it is between the IRQ 7 and the
+  DMA 1 jumper positions, at x = 153.00. Before that it was one position to the left (x = 150.46), between IRQ 5
+  and IRQ 7, so IRQ 7 looked like a DMA jumper. **Boards made from the files before that day (commit 6c1c585 and
+  earlier, v2.1.0 among them) have the line in the old place**; the labels above the pins were always right.
 * **Labels moved on 2026-11-27**, silkscreen only: C23, C16, R31 and R32 are inside their parts like the other
   capacitors and resistors, U13 is between its pad columns and U16 on its chip on the back; C41 and C42 are inside
   their outlines beside the pad row; D1 is upright, above and right of the LED; H1 and J2 have no label (`SWD` names

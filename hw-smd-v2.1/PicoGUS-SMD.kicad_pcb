@@ -30668,8 +30668,8 @@
 		(uuid "96a51420-3502-4f4a-a008-f5da8da46170")
 	)
 	(gr_line
-		(start 150.46 117.831)
-		(end 150.46 126.781)
+		(start 153 117.831)
+		(end 153 126.781)
 		(stroke
 			(width 0.3)
 			(type default)
